@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_environment.dart';
 import 'tax_obligations_panel.dart';
+import 'tax_filing_periods_panel.dart';
 
 class SupabaseWorkspacePage extends StatefulWidget {
   const SupabaseWorkspacePage({
@@ -124,6 +125,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام', 'Tasks')),
       NavigationDestination(icon: const Icon(Icons.groups_outlined), label: tr('الفريق', 'Team')),
       NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), label: tr('الالتزامات', 'Obligations')),
+      NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -172,6 +174,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                 ),
                 _TeamPanel(locale: widget.locale, membersFuture: _membersFuture),
                 TaxObligationsPanel(
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  membershipId: widget.membershipId,
+                  canManage: _canManage,
+                ),
+                TaxFilingPeriodsPanel(
                   locale: widget.locale,
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
