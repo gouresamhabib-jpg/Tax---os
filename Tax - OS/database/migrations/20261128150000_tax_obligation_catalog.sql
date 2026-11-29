@@ -76,7 +76,7 @@ create policy client_tax_obligations_insert
     and exists (
       select 1 from taxos_prototype.firm_memberships m
       where m.id = created_by_membership_id
-        and m.firm_id = firm_id
+        and m.firm_id = client_tax_obligations.firm_id
         and m.user_id = (select auth.uid())
         and m.status = 'active'
     )
