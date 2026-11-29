@@ -34,19 +34,37 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   }
 
   Future<_FilingData> _load() async {
-    final results = await Future.wait([
-      _db.from('clients').select('id, display_name').eq('firm_id', widget.firmId).isFilter('archived_at', null).order('display_name'),
-      _db.from('tax_obligation_catalog').select('id, name_ar, name_en, frequency').eq('is_active', true).order('name_ar'),
-      _db.from('client_tax_obligations').select('id, client_id, obligation_id').eq('firm_id', widget.firmId).eq('is_active', true),
-      _db.from('tax_filing_periods').select('id, client_id, client_tax_obligation_id, period_start, period_end, due_date, status, assignee_membership_id, reviewer_membership_id').eq('firm_id', widget.firmId).order('due_date'),
-      _db.rpc('list_firm_members', params: {'p_firm_id': widget.firmId}),
-    ]);
+    final clients = await _db
+        .from('clients')
+        .select('id, display_name')
+        .eq('firm_id', widget.firmId)
+        .isFilter('archived_at', null)
+        .order('display_name');
+    final catalogue = await _db
+        .from('tax_obligation_catalog')
+        .select('id, name_ar, name_en, frequency')
+        .eq('is_active', true)
+        .order('name_ar');
+    final clientObligations = await _db
+        .from('client_tax_obligations')
+        .select('id, client_id, obligation_id')
+        .eq('firm_id', widget.firmId)
+        .eq('is_active', true);
+    final periods = await _db
+        .from('tax_filing_periods')
+        .select('id, client_id, client_tax_obligation_id, period_start, period_end, due_date, status, assignee_membership_id, reviewer_membership_id')
+        .eq('firm_id', widget.firmId)
+        .order('due_date');
+    final members = await _db.rpc(
+      'list_firm_members',
+      params: {'p_firm_id': widget.firmId},
+    );
     return _FilingData(
-      clients: List<Map<String, dynamic>>.from(results[0] as List),
-      catalogue: List<Map<String, dynamic>>.from(results[1] as List),
-      clientObligations: List<Map<String, dynamic>>.from(results[2] as List),
-      periods: List<Map<String, dynamic>>.from(results[3] as List),
-      members: List<Map<String, dynamic>>.from(results[4] as List),
+      clients: List<Map<String, dynamic>>.from(clients),
+      catalogue: List<Map<String, dynamic>>.from(catalogue),
+      clientObligations: List<Map<String, dynamic>>.from(clientObligations),
+      periods: List<Map<String, dynamic>>.from(periods),
+      members: List<Map<String, dynamic>>.from(members as List),
     );
   }
 
@@ -165,7 +183,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
                       title: Text('${clients[row['client_id']]} — ${obligation == null ? '' : (ar ? obligation['name_ar'] : obligation['name_en'])}', style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Text('${row['period_start']} → ${row['period_end']} • ${tr('الاستحقاق', 'Due')}: ${due ?? tr('غير محدد', 'Not set')}\n${tr('المسؤول', 'Assigned')}: $assignee • ${tr('المراجع', 'Reviewer')}: $reviewer'),
                       trailing: SizedBox(width: 175, child: DropdownButtonFormField<String>(
-                        value: status,
+                        initialValue: status,
                         isExpanded: true,
                         decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
                         items: _statuses.map((s) => DropdownMenuItem(value: s, child: Text(_statusLabel(s), overflow: TextOverflow.ellipsis))).toList(),
@@ -245,14 +263,14 @@ class _FilingDialogState extends State<_FilingDialog> {
     title: Text(tr('إنشاء فترة إقرار', 'Create filing period')),
     content: SizedBox(width: 560, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       DropdownButtonFormField<String>(
-        value: _clientId,
+        initialValue: _clientId,
         decoration: InputDecoration(labelText: tr('العميل', 'Client')),
         items: widget.data.clients.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text(x['display_name'] as String))).toList(),
         onChanged: (v) => setState(() { _clientId = v!; _obligationId = _links.isEmpty ? null : _links.first['id'] as String; }),
       ),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
-        value: _links.any((x) => x['id'] == _obligationId) ? _obligationId : null,
+        initialValue: _links.any((x) => x['id'] == _obligationId) ? _obligationId : null,
         decoration: InputDecoration(labelText: tr('الالتزام الضريبي', 'Tax obligation')),
         items: _links.map((x) {
           final matches = widget.data.catalogue.where((o) => o['id'] == x['obligation_id']);
@@ -270,14 +288,14 @@ class _FilingDialogState extends State<_FilingDialog> {
       ]),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
-        value: _assigneeId,
+        initialValue: _assigneeId,
         decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
         items: [DropdownMenuItem<String>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.data.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
         onChanged: (v) => setState(() => _assigneeId = v),
       ),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
-        value: _reviewerId,
+        initialValue: _reviewerId,
         decoration: InputDecoration(labelText: tr('المراجع', 'Reviewer')),
         items: [DropdownMenuItem<String>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.data.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
         onChanged: (v) => setState(() => _reviewerId = v),
