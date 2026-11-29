@@ -53,7 +53,9 @@ create index tax_filing_periods_assignee_idx
 
 alter table taxos_prototype.tax_filing_periods enable row level security;
 revoke all on taxos_prototype.tax_filing_periods from anon, authenticated;
-grant select, insert, update on taxos_prototype.tax_filing_periods to authenticated;
+grant select, insert on taxos_prototype.tax_filing_periods to authenticated;
+grant update (status, filed_at, paid_at, notes, updated_by_membership_id)
+  on taxos_prototype.tax_filing_periods to authenticated;
 
 create policy tax_filing_periods_read
   on taxos_prototype.tax_filing_periods
@@ -107,13 +109,22 @@ create policy tax_filing_periods_update
     )
   )
   with check (
-    private.has_firm_role(firm_id, array['owner', 'admin', 'manager'])
-    or exists (
+    (
+      private.has_firm_role(firm_id, array['owner', 'admin', 'manager'])
+      or exists (
+        select 1 from taxos_prototype.firm_memberships m
+        where m.firm_id = tax_filing_periods.firm_id
+          and m.user_id = (select auth.uid())
+          and m.status = 'active'
+          and m.id in (tax_filing_periods.assignee_membership_id, tax_filing_periods.reviewer_membership_id)
+      )
+    )
+    and exists (
       select 1 from taxos_prototype.firm_memberships m
       where m.firm_id = tax_filing_periods.firm_id
+        and m.id = tax_filing_periods.updated_by_membership_id
         and m.user_id = (select auth.uid())
         and m.status = 'active'
-        and m.id in (tax_filing_periods.assignee_membership_id, tax_filing_periods.reviewer_membership_id)
     )
   );
 
