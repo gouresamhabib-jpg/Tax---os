@@ -185,6 +185,7 @@ values (
   current_setting('taxos_test.owner_membership_id')::uuid
 )
 returning id as legacy_filing_period_id \gset
+select set_config('taxos_test.legacy_filing_period_id', :'legacy_filing_period_id', true);
 set local session_replication_role = origin;
 
 set local role authenticated;
@@ -196,7 +197,7 @@ set status = 'not_started',
     updated_by_membership_id = :'owner_membership_id'::uuid
 where id = :'legacy_filing_period_id'::uuid;
 
-do $
+do $$
 begin
   if not exists (
     select 1 from taxos_prototype.work_items
@@ -207,7 +208,7 @@ begin
     raise exception 'Legacy same-person filing assignments must be preserved when backfilled';
   end if;
 end;
-$;
+$$;
 
 reset role;
 rollback;
