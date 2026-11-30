@@ -5,6 +5,7 @@ import '../../core/config/app_environment.dart';
 import 'tax_obligations_panel.dart';
 import 'tax_filing_periods_panel.dart';
 import 'client_reports_panel.dart';
+import 'client_documents_panel.dart';
 
 class SupabaseWorkspacePage extends StatefulWidget {
   const SupabaseWorkspacePage({
@@ -132,6 +133,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), label: tr('الالتزامات', 'Obligations')),
       NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
       NavigationDestination(icon: const Icon(Icons.assessment_outlined), label: tr('التقارير', 'Reports')),
+      NavigationDestination(icon: const Icon(Icons.folder_copy_outlined), label: tr('المستندات', 'Documents')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -217,6 +219,14 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   clientsFuture: _clientsFuture,
                   membersFuture: _membersFuture,
+                ),
+                ClientDocumentsPanel(
+                  key: ValueKey(_refreshNonce),
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  membershipId: widget.membershipId,
+                  canManage: _canManage,
+                  clientsFuture: _clientsFuture,
                 ),
               ],
             ),

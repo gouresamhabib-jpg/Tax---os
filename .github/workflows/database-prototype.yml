@@ -87,8 +87,8 @@ jobs:
           supabase init --force
           supabase start
           eval "$(supabase status -o env)"
-          printf 'API_URL=%s\nANON_KEY=%s\nDB_URL=%s\n' \
-            "$API_URL" "$ANON_KEY" "$DB_URL" >> "$GITHUB_ENV"
+          printf 'API_URL=%s\nANON_KEY=%s\nSERVICE_ROLE_KEY=%s\nDB_URL=%s\n' \
+            "$API_URL" "$ANON_KEY" "$SERVICE_ROLE_KEY" "$DB_URL" >> "$GITHUB_ENV"
 
       - name: Create disposable Supabase Auth users
         run: |
@@ -117,6 +117,15 @@ jobs:
           echo "TAXOS_TEST_USER_A=$USER_A" >> "$GITHUB_ENV"
           echo "TAXOS_TEST_USER_B=$USER_B" >> "$GITHUB_ENV"
 
+      - name: Create private client document bucket
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --request POST "$API_URL/storage/v1/bucket" \
+            --header "apikey: $SERVICE_ROLE_KEY" \
+            --header "Authorization: Bearer $SERVICE_ROLE_KEY" \
+            --header "Content-Type: application/json" \
+            --data-raw '{"id":"taxos-client-documents","name":"taxos-client-documents","public":false,"file_size_limit":20971520,"allowed_mime_types":["application/pdf","image/png","image/jpeg","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.ms-excel","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/msword"]}'
+
       - name: Apply prototypes to actual local Supabase
         run: |
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
@@ -137,6 +146,8 @@ jobs:
             --file "Tax - OS/database/migrations/20261130170000_repair_private_rls_helper_references.sql"
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
             --file "Tax - OS/database/migrations/20261130180000_link_filing_periods_to_work_items.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261130200000_client_document_vault.sql"
 
       - name: Run RLS tests against actual local Supabase Auth
         run: |
@@ -152,6 +163,10 @@ jobs:
             --set user_a="$TAXOS_TEST_USER_A" \
             --set user_b="$TAXOS_TEST_USER_B" \
             --file "Tax - OS/database/prototypes/20261130_filing_period_work_item_link_tests.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --set user_a="$TAXOS_TEST_USER_A" \
+            --set user_b="$TAXOS_TEST_USER_B" \
+            --file "Tax - OS/database/prototypes/20261130_client_document_vault_tests.sql"
 
       - name: Stop disposable local Supabase
         if: always()
