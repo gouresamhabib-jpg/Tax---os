@@ -50,6 +50,7 @@ declare
   v_task_status text;
   v_due_at timestamptz;
   v_work_item_id uuid;
+  v_previous_sync_flag text;
 begin
   if new.assignee_membership_id is null then
     raise exception 'A filing period must have an assigned accountant before it can be saved'
@@ -129,6 +130,8 @@ begin
       v_due_at, new.id
     );
   else
+    v_previous_sync_flag := current_setting('taxos.syncing_filing_period', true);
+    perform set_config('taxos.syncing_filing_period', 'on', true);
     update taxos_prototype.work_items
     set
       title = v_title,
@@ -140,11 +143,47 @@ begin
       updated_by_membership_id = new.updated_by_membership_id
     where firm_id = new.firm_id
       and id = v_work_item_id;
+    perform set_config('taxos.syncing_filing_period', coalesce(v_previous_sync_flag, ''), true);
   end if;
 
   return new;
 end;
 $$;
+
+create or replace function taxos_prototype.guard_linked_work_item_changes()
+returns trigger
+language plpgsql
+security invoker
+set search_path = pg_catalog, taxos_prototype
+as $
+begin
+  if old.tax_filing_period_id is not null
+     and current_setting('taxos.syncing_filing_period', true) is distinct from 'on'
+     and (
+       new.title is distinct from old.title
+       or new.description is distinct from old.description
+       or new.status is distinct from old.status
+       or new.assignee_membership_id is distinct from old.assignee_membership_id
+       or new.reviewer_membership_id is distinct from old.reviewer_membership_id
+       or new.due_at is distinct from old.due_at
+       or new.archived_at is distinct from old.archived_at
+     ) then
+    raise exception 'Update a filing-linked task through the filing workflow'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$;
+
+revoke all on function taxos_prototype.guard_linked_work_item_changes() from public, anon, authenticated;
+
+create trigger work_items_guard_linked_filing_changes
+before update of title, description, status, assignee_membership_id,
+  reviewer_membership_id, due_at, archived_at
+on taxos_prototype.work_items
+for each row
+execute function taxos_prototype.guard_linked_work_item_changes();
 
 revoke all on function taxos_prototype.sync_filing_period_work_item() from public, anon, authenticated;
 
