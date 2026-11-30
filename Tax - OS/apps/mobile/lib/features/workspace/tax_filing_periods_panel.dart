@@ -86,7 +86,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   }
 
   Future<void> _create(_FilingData data) async {
-    if (data.clientObligations.isEmpty || data.members.isEmpty) {
+    if (data.clients.isEmpty || data.clientObligations.isEmpty || data.members.isEmpty) {
       _message(tr('يجب ربط التزام بعميل وإضافة أعضاء للمكتب أولًا.', 'Assign an obligation to a client and add office members first.'), error: true);
       return;
     }
@@ -267,7 +267,10 @@ class _FilingDialog extends StatefulWidget {
 }
 
 class _FilingDialogState extends State<_FilingDialog> {
-  late String _clientId = widget.data.clients.first['id'] as String;
+  late String _clientId = (widget.data.clients.firstWhere(
+    (client) => widget.data.clientObligations.any((link) => link['client_id'] == client['id']),
+    orElse: () => widget.data.clients.first,
+  ))['id'] as String;
   String? _obligationId, _reviewerId, _due;
   late String _assigneeId = widget.currentMembershipId;
   DateTime _start = DateTime(DateTime.now().year, DateTime.now().month, 1);
@@ -324,10 +327,10 @@ class _FilingDialogState extends State<_FilingDialog> {
         onChanged: (v) => setState(() { _assigneeId = v!; if (_reviewerId == _assigneeId) _reviewerId = null; }),
       ),
       const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
+      DropdownButtonFormField<String?>(
         initialValue: _reviewerId,
         decoration: InputDecoration(labelText: tr('المراجع', 'Reviewer')),
-        items: [DropdownMenuItem<String>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.data.members.where((m) => m['membership_id'] != _assigneeId).map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
+        items: [DropdownMenuItem<String?>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.data.members.where((m) => m['membership_id'] != _assigneeId).map((m) => DropdownMenuItem<String?>(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
         onChanged: (v) => setState(() => _reviewerId = v),
       ),
       TextField(controller: _notes, decoration: InputDecoration(labelText: tr('ملاحظات', 'Notes'))),
