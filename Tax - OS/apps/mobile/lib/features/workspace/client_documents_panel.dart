@@ -10,7 +10,6 @@ class ClientDocumentsPanel extends StatefulWidget {
     required this.locale,
     required this.firmId,
     required this.membershipId,
-    required this.canManage,
     required this.clientsFuture,
     super.key,
   });
@@ -18,7 +17,6 @@ class ClientDocumentsPanel extends StatefulWidget {
   final String locale;
   final String firmId;
   final String membershipId;
-  final bool canManage;
   final Future<List<Map<String, dynamic>>> clientsFuture;
 
   @override
@@ -315,13 +313,6 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
           }).eq('firm_id', widget.firmId).eq('id', documentId);
         } catch (_) {
           // Keep the original upload error visible to the user.
-        }
-      }
-      if (objectPath != null) {
-        try {
-          await Supabase.instance.client.storage.from(_bucket).remove([objectPath]);
-        } catch (_) {
-          // The object may not have been created.
         }
       }
       if (mounted) _message(_friendlyError(error), error: true);
