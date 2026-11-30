@@ -64,7 +64,33 @@ select set_config('taxos_test.filing_period_id', :'filing_period_id', true);
 select set_config('taxos_test.accountant_membership_id', :'accountant_membership_id', true);
 select set_config('taxos_test.owner_membership_id', :'owner_membership_id', true);
 
-do $$
+do $
+begin
+  begin
+    insert into taxos_prototype.tax_filing_periods (
+      firm_id, client_id, client_tax_obligation_id,
+      period_start, period_end, due_date, status,
+      assignee_membership_id, reviewer_membership_id,
+      created_by_membership_id, updated_by_membership_id
+    )
+    values (
+      current_setting('taxos_test.firm_id')::uuid,
+      current_setting('taxos_test.client_id')::uuid,
+      :'client_obligation_id'::uuid,
+      date '2026-11-01', date '2026-11-30', date '2026-12-15', 'not_started',
+      current_setting('taxos_test.owner_membership_id')::uuid,
+      current_setting('taxos_test.owner_membership_id')::uuid,
+      current_setting('taxos_test.owner_membership_id')::uuid,
+      current_setting('taxos_test.owner_membership_id')::uuid
+    );
+    raise exception 'Expected a same-person assignee/reviewer filing period to be rejected';
+  exception when check_violation then
+    null;
+  end;
+end;
+$;
+
+do $
 begin
   if (select count(*) from taxos_prototype.work_items
       where firm_id = current_setting('taxos_test.firm_id')::uuid
