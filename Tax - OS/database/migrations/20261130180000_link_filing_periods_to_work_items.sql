@@ -41,6 +41,7 @@ declare
   v_title text;
   v_task_status text;
   v_due_at timestamptz;
+  v_work_item_id uuid;
 begin
   if new.assignee_membership_id is null then
     raise exception 'A filing period must have an assigned accountant before it can be saved'
@@ -86,29 +87,47 @@ begin
     else new.due_date::timestamp at time zone 'UTC'
   end;
 
-  insert into taxos_prototype.work_items (
-    firm_id, client_id, title, description, status, priority,
-    assignee_membership_id, reviewer_membership_id,
-    created_by_membership_id, updated_by_membership_id,
-    due_at, tax_filing_period_id
-  )
-  values (
-    new.firm_id, new.client_id, v_title,
-    format('مهمة مرتبطة بفترة الإقرار من %s إلى %s.', new.period_start, new.period_end),
-    v_task_status, 'normal',
-    new.assignee_membership_id, new.reviewer_membership_id,
-    new.created_by_membership_id, new.updated_by_membership_id,
-    v_due_at, new.id
-  )
-  on conflict (firm_id, tax_filing_period_id) do update
-  set
-    title = excluded.title,
-    description = excluded.description,
-    status = excluded.status,
-    assignee_membership_id = excluded.assignee_membership_id,
-    reviewer_membership_id = excluded.reviewer_membership_id,
-    due_at = excluded.due_at,
-    updated_by_membership_id = excluded.updated_by_membership_id;
+  -- Serialize creation/update for this filing period. Avoid INSERT .. ON CONFLICT
+  -- here because PostgreSQL runs BEFORE INSERT validation triggers even on conflict,
+  -- which would incorrectly re-check the original creator on later assignee updates.
+  perform pg_advisory_xact_lock(
+    hashtextextended(new.firm_id::text || ':' || new.id::text, 0)
+  );
+
+  select wi.id
+    into v_work_item_id
+  from taxos_prototype.work_items wi
+  where wi.firm_id = new.firm_id
+    and wi.tax_filing_period_id = new.id;
+
+  if v_work_item_id is null then
+    insert into taxos_prototype.work_items (
+      firm_id, client_id, title, description, status, priority,
+      assignee_membership_id, reviewer_membership_id,
+      created_by_membership_id, updated_by_membership_id,
+      due_at, tax_filing_period_id
+    )
+    values (
+      new.firm_id, new.client_id, v_title,
+      format('مهمة مرتبطة بفترة الإقرار من %s إلى %s.', new.period_start, new.period_end),
+      v_task_status, 'normal',
+      new.assignee_membership_id, new.reviewer_membership_id,
+      new.created_by_membership_id, new.updated_by_membership_id,
+      v_due_at, new.id
+    );
+  else
+    update taxos_prototype.work_items
+    set
+      title = v_title,
+      description = format('مهمة مرتبطة بفترة الإقرار من %s إلى %s.', new.period_start, new.period_end),
+      status = v_task_status,
+      assignee_membership_id = new.assignee_membership_id,
+      reviewer_membership_id = new.reviewer_membership_id,
+      due_at = v_due_at,
+      updated_by_membership_id = new.updated_by_membership_id
+    where firm_id = new.firm_id
+      and id = v_work_item_id;
+  end if;
 
   return new;
 end;
