@@ -33,6 +33,22 @@ class _ClientReportsPanelState extends State<ClientReportsPanel> {
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
+  @override
+  void initState() {
+    super.initState();
+    _initializeReport();
+  }
+
+  Future<void> _initializeReport() async {
+    final clients = await widget.clientsFuture;
+    if (!mounted || clients.isEmpty) return;
+    final id = clients.first['id'] as String;
+    setState(() {
+      _clientId = id;
+      _reportFuture = _loadReport(id, _range);
+    });
+  }
+
   Future<void> _buildReport(String clientId) async {
     setState(() {
       _clientId = clientId;
