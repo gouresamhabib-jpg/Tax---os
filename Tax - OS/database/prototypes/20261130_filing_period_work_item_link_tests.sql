@@ -122,9 +122,9 @@ begin
     raise exception 'Filing progress must be reflected in the linked task';
   end if;
 end;
-$;
+$$;
 
-do $
+do $$
 begin
   begin
     update taxos_prototype.work_items
@@ -136,7 +136,7 @@ begin
     null;
   end;
 end;
-$;
+$$;
 
 update taxos_prototype.tax_filing_periods
 set status = 'ready_for_review',
