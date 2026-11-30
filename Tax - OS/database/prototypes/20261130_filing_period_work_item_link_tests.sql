@@ -200,7 +200,7 @@ do $
 begin
   if not exists (
     select 1 from taxos_prototype.work_items
-    where tax_filing_period_id = :'legacy_filing_period_id'::uuid
+    where tax_filing_period_id = current_setting('taxos_test.legacy_filing_period_id')::uuid
       and assignee_membership_id = current_setting('taxos_test.owner_membership_id')::uuid
       and reviewer_membership_id = current_setting('taxos_test.owner_membership_id')::uuid
   ) then
