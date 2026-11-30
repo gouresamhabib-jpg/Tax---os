@@ -65,7 +65,7 @@ select set_config('taxos_test.accountant_membership_id', :'accountant_membership
 select set_config('taxos_test.owner_membership_id', :'owner_membership_id', true);
 select set_config('taxos_test.client_obligation_id', :'client_obligation_id', true);
 
-do $
+do $$
 begin
   begin
     insert into taxos_prototype.tax_filing_periods (
@@ -89,9 +89,9 @@ begin
     null;
   end;
 end;
-$;
+$$;
 
-do $
+do $$
 begin
   if (select count(*) from taxos_prototype.work_items
       where firm_id = current_setting('taxos_test.firm_id')::uuid
