@@ -231,7 +231,7 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
       return;
     }
 
-    final picked = await FilePicker.platform.pickFiles(
+    final picked = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: [
         'pdf', 'png', 'jpg', 'jpeg', 'xlsx', 'xls', 'doc', 'docx',
