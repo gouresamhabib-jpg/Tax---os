@@ -12,6 +12,9 @@ class TaxFilingPeriodsPanel extends StatefulWidget {
     required this.onOpenTasks,
     required this.onOpenClients,
     required this.onRefreshWorkspace,
+    required this.filterClientId,
+    required this.filterPeriodId,
+    required this.onClearFilters,
     super.key,
   });
 
@@ -22,6 +25,9 @@ class TaxFilingPeriodsPanel extends StatefulWidget {
   final VoidCallback onOpenTasks;
   final VoidCallback onOpenClients;
   final VoidCallback onRefreshWorkspace;
+  final String? filterClientId;
+  final String? filterPeriodId;
+  final VoidCallback onClearFilters;
 
   @override
   State<TaxFilingPeriodsPanel> createState() => _TaxFilingPeriodsPanelState();
@@ -158,7 +164,12 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       final links = {for (final x in data.clientObligations) x['id'] as String: x};
       final members = {for (final x in data.members) x['membership_id'] as String: x['display_name'] as String};
       final tasks = {for (final x in data.workItems.where((x) => x['tax_filing_period_id'] != null)) x['tax_filing_period_id'] as String: x};
-      final rows = data.periods.where((p) => clients.containsKey(p['client_id']) && links.containsKey(p['client_tax_obligation_id'])).toList();
+      final rows = data.periods.where((p) =>
+        clients.containsKey(p['client_id']) &&
+        links.containsKey(p['client_tax_obligation_id']) &&
+        (widget.filterClientId == null || p['client_id'] == widget.filterClientId) &&
+        (widget.filterPeriodId == null || p['id'] == widget.filterPeriodId)
+      ).toList();
       final counts = {for (final s in _statuses) s: rows.where((x) => x['status'] == s).length};
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -171,6 +182,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
                 const SizedBox(height: 5),
                 Text(tr('تابع كل فترة ضريبية من بدء التجهيز حتى التقديم والسداد.', 'Track each tax period from preparation through filing and payment.')),
               ])),
+              if (widget.filterClientId != null || widget.filterPeriodId != null)
+                TextButton.icon(onPressed: widget.onClearFilters, icon: const Icon(Icons.clear, size: 16), label: Text(tr('عرض الكل', 'Show all'))),
               if (widget.canManage) FilledButton.icon(onPressed: () => _create(data), icon: const Icon(Icons.add), label: Text(tr('فترة إقرار جديدة', 'New filing period'))),
             ]),
             const SizedBox(height: 16),
