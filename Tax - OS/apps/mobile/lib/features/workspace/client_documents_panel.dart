@@ -86,7 +86,7 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DropdownButtonFormField<String?>(
-                value: _clientFilter,
+                initialValue: _clientFilter,
                 isExpanded: true,
                 decoration: InputDecoration(
                   labelText: tr('تصفية حسب العميل', 'Filter by client'),
@@ -525,7 +525,7 @@ class _DocumentDialogState extends State<_DocumentDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  value: _clientId,
+                  initialValue: _clientId,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: tr('العميل', 'Client')),
                   items: widget.clients
@@ -549,7 +549,7 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: _category,
+                  initialValue: _category,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: tr('التصنيف', 'Category')),
                   items: [
@@ -572,7 +572,7 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                   builder: (context, snapshot) {
                     final periods = snapshot.data ?? [];
                     return DropdownButtonFormField<String?>(
-                      value: _filingPeriodId,
+                      initialValue: _filingPeriodId,
                       isExpanded: true,
                       decoration: InputDecoration(labelText: tr('فترة الإقرار (اختياري)', 'Filing period (optional)')),
                       items: [
