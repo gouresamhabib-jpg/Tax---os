@@ -122,7 +122,21 @@ begin
     raise exception 'Filing progress must be reflected in the linked task';
   end if;
 end;
-$$;
+$;
+
+do $
+begin
+  begin
+    update taxos_prototype.work_items
+    set status = 'blocked',
+        updated_by_membership_id = current_setting('taxos_test.accountant_membership_id')::uuid
+    where tax_filing_period_id = current_setting('taxos_test.filing_period_id')::uuid;
+    raise exception 'Expected direct linked-task status changes to be rejected';
+  exception when check_violation then
+    null;
+  end;
+end;
+$;
 
 update taxos_prototype.tax_filing_periods
 set status = 'ready_for_review',
