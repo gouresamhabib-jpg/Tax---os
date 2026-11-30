@@ -22,6 +22,8 @@ create table taxos_prototype.client_documents (
   storage_path text,
   mime_type text not null,
   file_size_bytes bigint not null check (file_size_bytes > 0 and file_size_bytes <= 20971520),
+  constraint client_documents_expiry_after_document_date_check
+    check (document_date is null or expires_on is null or expires_on >= document_date),
   document_date date,
   expires_on date,
   uploaded_by_membership_id uuid not null,
@@ -88,6 +90,13 @@ with check (
   private.is_active_firm_member(firm_id)
   and exists (
     select 1
+    from taxos_prototype.clients c
+    where c.firm_id = client_documents.firm_id
+      and c.id = client_documents.client_id
+      and c.archived_at is null
+  )
+  and exists (
+    select 1
     from taxos_prototype.firm_memberships m
     where m.firm_id = client_documents.firm_id
       and m.id = client_documents.uploaded_by_membership_id
@@ -142,6 +151,14 @@ with check (
         and d.id = split_part(name, '/', 3)::uuid
         and m.user_id = auth.uid()
         and m.status = 'active'
+        and d.archived_at is null
+        and d.storage_path is null
+        and exists (
+          select 1 from taxos_prototype.clients c
+          where c.firm_id = d.firm_id
+            and c.id = d.client_id
+            and c.archived_at is null
+        )
         and private.is_active_firm_member(d.firm_id)
     )
     else false
