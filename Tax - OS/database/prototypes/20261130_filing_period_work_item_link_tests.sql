@@ -63,6 +63,7 @@ select set_config('taxos_test.client_id', :'client_id', true);
 select set_config('taxos_test.filing_period_id', :'filing_period_id', true);
 select set_config('taxos_test.accountant_membership_id', :'accountant_membership_id', true);
 select set_config('taxos_test.owner_membership_id', :'owner_membership_id', true);
+select set_config('taxos_test.client_obligation_id', :'client_obligation_id', true);
 
 do $
 begin
@@ -76,7 +77,7 @@ begin
     values (
       current_setting('taxos_test.firm_id')::uuid,
       current_setting('taxos_test.client_id')::uuid,
-      :'client_obligation_id'::uuid,
+      current_setting('taxos_test.client_obligation_id')::uuid,
       date '2026-11-01', date '2026-11-30', date '2026-12-15', 'not_started',
       current_setting('taxos_test.owner_membership_id')::uuid,
       current_setting('taxos_test.owner_membership_id')::uuid,
