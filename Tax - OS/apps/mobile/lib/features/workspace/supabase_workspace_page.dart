@@ -30,6 +30,8 @@ class SupabaseWorkspacePage extends StatefulWidget {
 class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   int _selectedIndex = 0;
   int _refreshNonce = 0;
+  String? _filingClientFilterId;
+  String? _filingPeriodFilterId;
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<List<Map<String, dynamic>>> _clientsFuture;
   late Future<List<Map<String, dynamic>>> _tasksFuture;
@@ -163,7 +165,11 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onRefresh: _refresh,
                   onAdd: _addClient,
                   onAssign: _assignClient,
-                  onOpenFilings: () => setState(() => _selectedIndex = 4),
+                  onOpenFilings: (clientId) => setState(() {
+                    _filingClientFilterId = clientId;
+                    _filingPeriodFilterId = null;
+                    _selectedIndex = 4;
+                  }),
                 ),
                 _TasksPanel(
                   locale: widget.locale,
@@ -174,7 +180,11 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onRefresh: _refresh,
                   onAdd: _addTask,
                   onStatusChanged: _changeTaskStatus,
-                  onOpenFiling: () => setState(() => _selectedIndex = 4),
+                  onOpenFiling: (periodId) => setState(() {
+                    _filingPeriodFilterId = periodId;
+                    _filingClientFilterId = null;
+                    _selectedIndex = 4;
+                  }),
                 ),
                 _TeamPanel(locale: widget.locale, membersFuture: _membersFuture),
                 TaxObligationsPanel(
@@ -192,6 +202,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onOpenTasks: () => setState(() => _selectedIndex = 1),
                   onOpenClients: () => setState(() => _selectedIndex = 0),
                   onRefreshWorkspace: _refresh,
+                  filterClientId: _filingClientFilterId,
+                  filterPeriodId: _filingPeriodFilterId,
+                  onClearFilters: () => setState(() {
+                    _filingClientFilterId = null;
+                    _filingPeriodFilterId = null;
+                  }),
                 ),
               ],
             ),
@@ -370,7 +386,7 @@ class _ClientsPanel extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onAdd;
   final Future<void> Function(String clientId, String memberId) onAssign;
-  final VoidCallback onOpenFilings;
+  final ValueChanged<String> onOpenFilings;
 
   bool get ar => locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -400,7 +416,7 @@ class _ClientsPanel extends StatelessWidget {
                   for (var i = 0; i < clients.length; i++) ...[
                     if (i > 0) const Divider(height: 1),
                     ListTile(
-                      onTap: onOpenFilings,
+                      onTap: () => onOpenFilings(clients[i]['id'] as String),
                       leading: CircleAvatar(child: Icon(clients[i]['client_type'] == 'company' ? Icons.business_outlined : Icons.person_outline)),
                       title: Text(clients[i]['display_name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Text([
@@ -456,7 +472,7 @@ class _TasksPanel extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onAdd;
   final Future<void> Function(String id, String status) onStatusChanged;
-  final VoidCallback onOpenFiling;
+  final ValueChanged<String> onOpenFiling;
 
   bool get ar => locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -510,7 +526,9 @@ class _TasksPanel extends StatelessWidget {
                             for (final task in group.value) ...[
                               const Divider(height: 1),
                               ListTile(
-                                onTap: task['tax_filing_period_id'] != null ? onOpenFiling : null,
+                                onTap: task['tax_filing_period_id'] != null
+                                    ? () => onOpenFiling(task['tax_filing_period_id'] as String)
+                                    : null,
                                 title: Text(
                                   task['title'] as String,
                                   style: const TextStyle(fontWeight: FontWeight.w700),
