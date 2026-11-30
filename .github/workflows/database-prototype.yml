@@ -117,6 +117,15 @@ jobs:
           echo "TAXOS_TEST_USER_A=$USER_A" >> "$GITHUB_ENV"
           echo "TAXOS_TEST_USER_B=$USER_B" >> "$GITHUB_ENV"
 
+      - name: Create private client document bucket
+        run: |
+          curl --fail-with-body --silent --show-error \\
+            --request POST "$API_URL/storage/v1/bucket" \\
+            --header "apikey: $SERVICE_ROLE_KEY" \\
+            --header "Authorization: Bearer $SERVICE_ROLE_KEY" \\
+            --header "Content-Type: application/json" \\
+            --data-raw '{"id":"taxos-client-documents","name":"taxos-client-documents","public":false,"file_size_limit":20971520,"allowed_mime_types":["application/pdf","image/png","image/jpeg","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.ms-excel","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/msword"]}'
+
       - name: Apply prototypes to actual local Supabase
         run: |
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
