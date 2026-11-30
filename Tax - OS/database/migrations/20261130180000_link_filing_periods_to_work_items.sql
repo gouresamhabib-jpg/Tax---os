@@ -58,14 +58,15 @@ begin
   end if;
 
   if new.reviewer_membership_id is not null
-     and new.reviewer_membership_id = new.assignee_membership_id
-     and (
-       tg_op = 'INSERT'
-       or old.reviewer_membership_id is distinct from new.reviewer_membership_id
-       or old.assignee_membership_id is distinct from new.assignee_membership_id
-     ) then
-    raise exception 'The reviewer must be different from the assigned accountant'
-      using errcode = '23514';
+     and new.reviewer_membership_id = new.assignee_membership_id then
+    if tg_op = 'INSERT' then
+      raise exception 'The reviewer must be different from the assigned accountant'
+        using errcode = '23514';
+    elsif old.reviewer_membership_id is distinct from new.reviewer_membership_id
+       or old.assignee_membership_id is distinct from new.assignee_membership_id then
+      raise exception 'The reviewer must be different from the assigned accountant'
+        using errcode = '23514';
+    end if;
   end if;
 
   select c.display_name, o.name_ar
