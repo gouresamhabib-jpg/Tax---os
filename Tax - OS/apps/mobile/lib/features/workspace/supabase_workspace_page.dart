@@ -29,6 +29,7 @@ class SupabaseWorkspacePage extends StatefulWidget {
 
 class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   int _selectedIndex = 0;
+  int _refreshNonce = 0;
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<List<Map<String, dynamic>>> _clientsFuture;
   late Future<List<Map<String, dynamic>>> _tasksFuture;
@@ -114,6 +115,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       _clientsFuture = _loadClients();
       _tasksFuture = _loadTasks();
       _membersFuture = _loadMembers();
+      _refreshNonce++;
     });
   }
 
@@ -182,6 +184,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   canManage: _canManage,
                 ),
                 TaxFilingPeriodsPanel(
+                  key: ValueKey(_refreshNonce),
                   locale: widget.locale,
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
@@ -536,6 +539,7 @@ class _TasksPanel extends StatelessWidget {
                                   itemBuilder: (_) => [
                                     PopupMenuItem(value: 'todo', child: Text(tr('لم تبدأ', 'To do'))),
                                     PopupMenuItem(value: 'in_progress', child: Text(tr('جاري التنفيذ', 'In progress'))),
+                                    PopupMenuItem(value: 'ready_for_review', child: Text(tr('جاهزة للمراجعة', 'Ready for review'))),
                                     PopupMenuItem(value: 'blocked', child: Text(tr('متوقفة', 'Blocked'))),
                                     PopupMenuItem(value: 'completed', child: Text(tr('مكتملة', 'Completed'))),
                                   ],
@@ -560,6 +564,7 @@ class _TasksPanel extends StatelessWidget {
 
   String _statusLabel(String status) => switch (status) {
     'in_progress' => tr('جاري التنفيذ', 'In progress'),
+    'ready_for_review' => tr('جاهزة للمراجعة', 'Ready for review'),
     'blocked' => tr('متوقفة', 'Blocked'),
     'completed' => tr('مكتملة', 'Completed'),
     'cancelled' => tr('ملغاة', 'Cancelled'),
