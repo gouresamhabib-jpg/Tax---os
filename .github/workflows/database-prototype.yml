@@ -87,8 +87,8 @@ jobs:
           supabase init --force
           supabase start
           eval "$(supabase status -o env)"
-          printf 'API_URL=%s\nANON_KEY=%s\nDB_URL=%s\n' \
-            "$API_URL" "$ANON_KEY" "$DB_URL" >> "$GITHUB_ENV"
+          printf 'API_URL=%s\nANON_KEY=%s\nSERVICE_ROLE_KEY=%s\nDB_URL=%s\n' \
+            "$API_URL" "$ANON_KEY" "$SERVICE_ROLE_KEY" "$DB_URL" >> "$GITHUB_ENV"
 
       - name: Create disposable Supabase Auth users
         run: |
