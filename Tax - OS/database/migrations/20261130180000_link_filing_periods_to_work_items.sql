@@ -40,7 +40,7 @@ create index work_items_filing_period_idx
 create or replace function taxos_prototype.sync_filing_period_work_item()
 returns trigger
 language plpgsql
-security invoker
+security definer
 set search_path = pg_catalog, taxos_prototype, auth
 as $$
 declare
