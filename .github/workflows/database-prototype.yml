@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - "Tax - OS/database/prototypes/**"
+      - "Tax - OS/database/migrations/**"
       - ".github/workflows/database-prototype.yml"
   push:
     branches:
       - '**'
     paths:
       - "Tax - OS/database/prototypes/**"
+      - "Tax - OS/database/migrations/**"
       - ".github/workflows/database-prototype.yml"
 
 jobs:
@@ -76,7 +78,7 @@ jobs:
       - name: Set up Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.4.0
 
       - name: Initialize and start disposable local Supabase
         run: |
@@ -121,6 +123,20 @@ jobs:
             --file "Tax - OS/database/prototypes/20261124_firm_client_registry.sql"
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
             --file "Tax - OS/database/prototypes/20261124_client_assignments_and_work_items.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261128120000_private_rls_helpers.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261128130000_firm_member_directory.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261128150000_tax_obligation_catalog.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261129160000_add_quarterly_tax_obligation_options.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261129170000_tax_filing_period_workflow.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261130170000_repair_private_rls_helper_references.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261130180000_link_filing_periods_to_work_items.sql"
 
       - name: Run RLS tests against actual local Supabase Auth
         run: |
@@ -132,6 +148,10 @@ jobs:
             --set user_a="$TAXOS_TEST_USER_A" \
             --set user_b="$TAXOS_TEST_USER_B" \
             --file "Tax - OS/database/prototypes/20261124_client_assignments_and_work_items_rls_tests.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --set user_a="$TAXOS_TEST_USER_A" \
+            --set user_b="$TAXOS_TEST_USER_B" \
+            --file "Tax - OS/database/prototypes/20261130_filing_period_work_item_link_tests.sql"
 
       - name: Stop disposable local Supabase
         if: always()

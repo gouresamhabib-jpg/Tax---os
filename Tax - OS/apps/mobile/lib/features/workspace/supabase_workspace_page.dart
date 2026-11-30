@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/app_environment.dart';
 import 'tax_obligations_panel.dart';
 import 'tax_filing_periods_panel.dart';
+import 'client_reports_panel.dart';
 
 class SupabaseWorkspacePage extends StatefulWidget {
   const SupabaseWorkspacePage({
@@ -29,6 +30,9 @@ class SupabaseWorkspacePage extends StatefulWidget {
 
 class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   int _selectedIndex = 0;
+  int _refreshNonce = 0;
+  String? _filingClientFilterId;
+  String? _filingPeriodFilterId;
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<List<Map<String, dynamic>>> _clientsFuture;
   late Future<List<Map<String, dynamic>>> _tasksFuture;
@@ -72,7 +76,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   Future<List<Map<String, dynamic>>> _loadTasks() async {
     final rows = await _db
         .from('work_items')
-        .select('id, title, client_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at')
+        .select('id, title, client_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id')
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('due_at');
@@ -114,6 +118,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       _clientsFuture = _loadClients();
       _tasksFuture = _loadTasks();
       _membersFuture = _loadMembers();
+      _refreshNonce++;
     });
   }
 
@@ -126,6 +131,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.groups_outlined), label: tr('الفريق', 'Team')),
       NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), label: tr('الالتزامات', 'Obligations')),
       NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
+      NavigationDestination(icon: const Icon(Icons.assessment_outlined), label: tr('التقارير', 'Reports')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -161,6 +167,11 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onRefresh: _refresh,
                   onAdd: _addClient,
                   onAssign: _assignClient,
+                  onOpenFilings: (clientId) => setState(() {
+                    _filingClientFilterId = clientId;
+                    _filingPeriodFilterId = null;
+                    _selectedIndex = 4;
+                  }),
                 ),
                 _TasksPanel(
                   locale: widget.locale,
@@ -171,6 +182,11 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onRefresh: _refresh,
                   onAdd: _addTask,
                   onStatusChanged: _changeTaskStatus,
+                  onOpenFiling: (periodId) => setState(() {
+                    _filingPeriodFilterId = periodId;
+                    _filingClientFilterId = null;
+                    _selectedIndex = 4;
+                  }),
                 ),
                 _TeamPanel(locale: widget.locale, membersFuture: _membersFuture),
                 TaxObligationsPanel(
@@ -180,10 +196,27 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   canManage: _canManage,
                 ),
                 TaxFilingPeriodsPanel(
+                  key: ValueKey(_refreshNonce),
                   locale: widget.locale,
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
+                  onOpenTasks: () => setState(() => _selectedIndex = 1),
+                  onOpenClients: () => setState(() => _selectedIndex = 0),
+                  onRefreshWorkspace: _refresh,
+                  filterClientId: _filingClientFilterId,
+                  filterPeriodId: _filingPeriodFilterId,
+                  onClearFilters: () => setState(() {
+                    _filingClientFilterId = null;
+                    _filingPeriodFilterId = null;
+                  }),
+                ),
+                ClientReportsPanel(
+                  key: ValueKey(_refreshNonce),
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  clientsFuture: _clientsFuture,
+                  membersFuture: _membersFuture,
                 ),
               ],
             ),
@@ -352,6 +385,7 @@ class _ClientsPanel extends StatelessWidget {
     required this.onRefresh,
     required this.onAdd,
     required this.onAssign,
+    required this.onOpenFilings,
   });
 
   final String locale;
@@ -361,6 +395,7 @@ class _ClientsPanel extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onAdd;
   final Future<void> Function(String clientId, String memberId) onAssign;
+  final ValueChanged<String> onOpenFilings;
 
   bool get ar => locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -390,6 +425,7 @@ class _ClientsPanel extends StatelessWidget {
                   for (var i = 0; i < clients.length; i++) ...[
                     if (i > 0) const Divider(height: 1),
                     ListTile(
+                      onTap: () => onOpenFilings(clients[i]['id'] as String),
                       leading: CircleAvatar(child: Icon(clients[i]['client_type'] == 'company' ? Icons.business_outlined : Icons.person_outline)),
                       title: Text(clients[i]['display_name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Text([
@@ -434,6 +470,7 @@ class _TasksPanel extends StatelessWidget {
     required this.onRefresh,
     required this.onAdd,
     required this.onStatusChanged,
+    required this.onOpenFiling,
   });
 
   final String locale;
@@ -444,6 +481,7 @@ class _TasksPanel extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onAdd;
   final Future<void> Function(String id, String status) onStatusChanged;
+  final ValueChanged<String> onOpenFiling;
 
   bool get ar => locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -497,6 +535,9 @@ class _TasksPanel extends StatelessWidget {
                             for (final task in group.value) ...[
                               const Divider(height: 1),
                               ListTile(
+                                onTap: task['tax_filing_period_id'] != null
+                                    ? () => onOpenFiling(task['tax_filing_period_id'] as String)
+                                    : null,
                                 title: Text(
                                   task['title'] as String,
                                   style: const TextStyle(fontWeight: FontWeight.w700),
@@ -511,9 +552,12 @@ class _TasksPanel extends StatelessWidget {
                                     if (task['due_at'] != null)
                                       tr('الاستحقاق: ', 'Due: ') +
                                           (task['due_at'] as String).substring(0, 10),
+                                    if (task['tax_filing_period_id'] != null)
+                                      tr('مرتبطة بمتابعة إقرار', 'Linked to filing workflow'),
                                   ].where((s) => s.isNotEmpty).join(' • ')),
                                 ),
                                 trailing: PopupMenuButton<String>(
+                                  enabled: task['tax_filing_period_id'] == null,
                                   tooltip: tr('تغيير الحالة', 'Change status'),
                                   onSelected: (status) => onStatusChanged(
                                     task['id'] as String,
@@ -522,6 +566,7 @@ class _TasksPanel extends StatelessWidget {
                                   itemBuilder: (_) => [
                                     PopupMenuItem(value: 'todo', child: Text(tr('لم تبدأ', 'To do'))),
                                     PopupMenuItem(value: 'in_progress', child: Text(tr('جاري التنفيذ', 'In progress'))),
+                                    PopupMenuItem(value: 'ready_for_review', child: Text(tr('جاهزة للمراجعة', 'Ready for review'))),
                                     PopupMenuItem(value: 'blocked', child: Text(tr('متوقفة', 'Blocked'))),
                                     PopupMenuItem(value: 'completed', child: Text(tr('مكتملة', 'Completed'))),
                                   ],
@@ -546,6 +591,7 @@ class _TasksPanel extends StatelessWidget {
 
   String _statusLabel(String status) => switch (status) {
     'in_progress' => tr('جاري التنفيذ', 'In progress'),
+    'ready_for_review' => tr('جاهزة للمراجعة', 'Ready for review'),
     'blocked' => tr('متوقفة', 'Blocked'),
     'completed' => tr('مكتملة', 'Completed'),
     'cancelled' => tr('ملغاة', 'Cancelled'),

@@ -9,6 +9,12 @@ class TaxFilingPeriodsPanel extends StatefulWidget {
     required this.firmId,
     required this.membershipId,
     required this.canManage,
+    required this.onOpenTasks,
+    required this.onOpenClients,
+    required this.onRefreshWorkspace,
+    required this.filterClientId,
+    required this.filterPeriodId,
+    required this.onClearFilters,
     super.key,
   });
 
@@ -16,6 +22,12 @@ class TaxFilingPeriodsPanel extends StatefulWidget {
   final String firmId;
   final String membershipId;
   final bool canManage;
+  final VoidCallback onOpenTasks;
+  final VoidCallback onOpenClients;
+  final VoidCallback onRefreshWorkspace;
+  final String? filterClientId;
+  final String? filterPeriodId;
+  final VoidCallback onClearFilters;
 
   @override
   State<TaxFilingPeriodsPanel> createState() => _TaxFilingPeriodsPanelState();
@@ -36,9 +48,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   Future<_FilingData> _load() async {
     final clients = await _db
         .from('clients')
-        .select('id, display_name')
+        .select('id, display_name, archived_at')
         .eq('firm_id', widget.firmId)
-        .isFilter('archived_at', null)
         .order('display_name');
     final catalogue = await _db
         .from('tax_obligation_catalog')
@@ -47,9 +58,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
         .order('name_ar');
     final clientObligations = await _db
         .from('client_tax_obligations')
-        .select('id, client_id, obligation_id')
-        .eq('firm_id', widget.firmId)
-        .eq('is_active', true);
+        .select('id, client_id, obligation_id, is_active')
+        .eq('firm_id', widget.firmId);
     final periods = await _db
         .from('tax_filing_periods')
         .select('id, client_id, client_tax_obligation_id, period_start, period_end, due_date, status, assignee_membership_id, reviewer_membership_id')
@@ -59,12 +69,18 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       'list_firm_members',
       params: {'p_firm_id': widget.firmId},
     );
+    final workItems = await _db
+        .from('work_items')
+        .select('id, title, tax_filing_period_id')
+        .eq('firm_id', widget.firmId)
+        .isFilter('archived_at', null);
     return _FilingData(
       clients: List<Map<String, dynamic>>.from(clients),
       catalogue: List<Map<String, dynamic>>.from(catalogue),
       clientObligations: List<Map<String, dynamic>>.from(clientObligations),
       periods: List<Map<String, dynamic>>.from(periods),
       members: List<Map<String, dynamic>>.from(members as List),
+      workItems: List<Map<String, dynamic>>.from(workItems),
     );
   }
 
@@ -74,13 +90,13 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   }
 
   Future<void> _create(_FilingData data) async {
-    if (data.clientObligations.isEmpty || data.members.isEmpty) {
+    if (data.clients.where((c) => c['archived_at'] == null).isEmpty || data.clientObligations.where((o) => o['is_active'] == true).isEmpty || data.members.isEmpty) {
       _message(tr('يجب ربط التزام بعميل وإضافة أعضاء للمكتب أولًا.', 'Assign an obligation to a client and add office members first.'), error: true);
       return;
     }
     final draft = await showDialog<_FilingDraft>(
       context: context,
-      builder: (_) => _FilingDialog(locale: widget.locale, data: data),
+      builder: (_) => _FilingDialog(locale: widget.locale, data: data, currentMembershipId: widget.membershipId),
     );
     if (draft == null) return;
     try {
@@ -98,7 +114,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
         'updated_by_membership_id': widget.membershipId,
       });
       await _refresh();
-      _message(tr('تم إنشاء فترة الإقرار وتعيين المسؤول.', 'Filing period created and assigned.'));
+      widget.onRefreshWorkspace();
+      _message(tr('تم إنشاء فترة الإقرار والمهمة المرتبطة بها.', 'Filing period and linked task created.'));
     } on PostgrestException catch (e) {
       _message(e.code == '23505' ? tr('هذه الفترة مسجلة بالفعل لهذا الالتزام.', 'This filing period already exists for this obligation.') : e.message, error: true);
     }
@@ -111,6 +128,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       if (status == 'paid') update['paid_at'] = DateTime.now().toUtc().toIso8601String();
       await _db.from('tax_filing_periods').update(update).eq('firm_id', widget.firmId).eq('id', id);
       await _refresh();
+      widget.onRefreshWorkspace();
     } on PostgrestException catch (e) {
       _message(e.message, error: true);
     }
@@ -145,7 +163,13 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       final obligations = {for (final x in data.catalogue) x['id'] as String: x};
       final links = {for (final x in data.clientObligations) x['id'] as String: x};
       final members = {for (final x in data.members) x['membership_id'] as String: x['display_name'] as String};
-      final rows = data.periods.where((p) => clients.containsKey(p['client_id']) && links.containsKey(p['client_tax_obligation_id'])).toList();
+      final tasks = {for (final x in data.workItems.where((x) => x['tax_filing_period_id'] != null)) x['tax_filing_period_id'] as String: x};
+      final rows = data.periods.where((p) =>
+        clients.containsKey(p['client_id']) &&
+        links.containsKey(p['client_tax_obligation_id']) &&
+        (widget.filterClientId == null || p['client_id'] == widget.filterClientId) &&
+        (widget.filterPeriodId == null || p['id'] == widget.filterPeriodId)
+      ).toList();
       final counts = {for (final s in _statuses) s: rows.where((x) => x['status'] == s).length};
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -158,6 +182,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
                 const SizedBox(height: 5),
                 Text(tr('تابع كل فترة ضريبية من بدء التجهيز حتى التقديم والسداد.', 'Track each tax period from preparation through filing and payment.')),
               ])),
+              if (widget.filterClientId != null || widget.filterPeriodId != null)
+                TextButton.icon(onPressed: widget.onClearFilters, icon: const Icon(Icons.clear, size: 16), label: Text(tr('عرض الكل', 'Show all'))),
               if (widget.canManage) FilledButton.icon(onPressed: () => _create(data), icon: const Icon(Icons.add), label: Text(tr('فترة إقرار جديدة', 'New filing period'))),
             ]),
             const SizedBox(height: 16),
@@ -177,11 +203,23 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
                     final due = row['due_date'] as String?;
                     final assignee = members[row['assignee_membership_id']] ?? tr('غير محدد', 'Unassigned');
                     final reviewer = members[row['reviewer_membership_id']] ?? tr('غير محدد', 'Unassigned');
+                    final linkedTask = tasks[row['id'] as String];
                     return ListTile(
                       isThreeLine: true,
+                      onTap: widget.onOpenTasks,
                       leading: CircleAvatar(child: Icon(status == 'filed' || status == 'paid' ? Icons.task_alt : Icons.receipt_long_outlined)),
                       title: Text('${clients[row['client_id']]} — ${obligation == null ? '' : (ar ? obligation['name_ar'] : obligation['name_en'])}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('${row['period_start']} → ${row['period_end']} • ${tr('الاستحقاق', 'Due')}: ${due ?? tr('غير محدد', 'Not set')}\n${tr('المسؤول', 'Assigned')}: $assignee • ${tr('المراجع', 'Reviewer')}: $reviewer'),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${row['period_start']} → ${row['period_end']} • ${tr('الاستحقاق', 'Due')}: ${due ?? tr('غير محدد', 'Not set')}\n${tr('المسؤول', 'Assigned')}: $assignee • ${tr('المراجع', 'Reviewer')}: $reviewer'),
+                          if (linkedTask != null) Text('${tr('المهمة المرتبطة: ', 'Linked task: ')}${linkedTask['title']}'),
+                          Wrap(spacing: 4, children: [
+                            TextButton.icon(onPressed: widget.onOpenClients, icon: const Icon(Icons.business_outlined, size: 15), label: Text(tr('العميل', 'Client'))),
+                            TextButton.icon(onPressed: linkedTask == null ? null : widget.onOpenTasks, icon: const Icon(Icons.task_alt, size: 15), label: Text(tr('المهمة', 'Task'))),
+                          ]),
+                        ],
+                      ),
                       trailing: SizedBox(width: 175, child: DropdownButtonFormField<String>(
                         initialValue: status,
                         isExpanded: true,
@@ -216,8 +254,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
 }
 
 class _FilingData {
-  const _FilingData({required this.clients, required this.catalogue, required this.clientObligations, required this.periods, required this.members});
-  final List<Map<String, dynamic>> clients, catalogue, clientObligations, periods, members;
+  const _FilingData({required this.clients, required this.catalogue, required this.clientObligations, required this.periods, required this.members, required this.workItems});
+  final List<Map<String, dynamic>> clients, catalogue, clientObligations, periods, members, workItems;
 }
 
 class _FilingDraft {
@@ -225,27 +263,34 @@ class _FilingDraft {
   final String clientId, clientObligationId;
   final DateTime start, end;
   final DateTime? due;
-  final String? assigneeId, reviewerId;
+  final String assigneeId;
+  final String? reviewerId;
   final String notes;
 }
 
 class _FilingDialog extends StatefulWidget {
-  const _FilingDialog({required this.locale, required this.data});
+  const _FilingDialog({required this.locale, required this.data, required this.currentMembershipId});
   final String locale;
   final _FilingData data;
+  final String currentMembershipId;
   @override
   State<_FilingDialog> createState() => _FilingDialogState();
 }
 
 class _FilingDialogState extends State<_FilingDialog> {
-  late String _clientId = widget.data.clients.first['id'] as String;
-  String? _obligationId, _assigneeId, _reviewerId, _due;
+  List<Map<String, dynamic>> get _activeClients => widget.data.clients.where((client) => client['archived_at'] == null).toList();
+  late String _clientId = (_activeClients.firstWhere(
+    (client) => widget.data.clientObligations.any((link) => link['client_id'] == client['id'] && link['is_active'] == true),
+    orElse: () => _activeClients.first,
+  ))['id'] as String;
+  String? _obligationId, _reviewerId, _due;
+  late String _assigneeId = widget.currentMembershipId;
   DateTime _start = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime _end = DateTime.now();
   final _notes = TextEditingController();
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
-  List<Map<String, dynamic>> get _links => widget.data.clientObligations.where((x) => x['client_id'] == _clientId).toList();
+  List<Map<String, dynamic>> get _links => widget.data.clientObligations.where((x) => x['client_id'] == _clientId && x['is_active'] == true).toList();
 
   @override
   void initState() {
@@ -265,7 +310,7 @@ class _FilingDialogState extends State<_FilingDialog> {
       DropdownButtonFormField<String>(
         initialValue: _clientId,
         decoration: InputDecoration(labelText: tr('العميل', 'Client')),
-        items: widget.data.clients.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text(x['display_name'] as String))).toList(),
+        items: _activeClients.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text(x['display_name'] as String))).toList(),
         onChanged: (v) => setState(() { _clientId = v!; _obligationId = _links.isEmpty ? null : _links.first['id'] as String; }),
       ),
       const SizedBox(height: 12),
@@ -290,14 +335,14 @@ class _FilingDialogState extends State<_FilingDialog> {
       DropdownButtonFormField<String>(
         initialValue: _assigneeId,
         decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
-        items: [DropdownMenuItem<String>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.data.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
-        onChanged: (v) => setState(() => _assigneeId = v),
+        items: widget.data.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String))).toList(),
+        onChanged: (v) => setState(() { _assigneeId = v!; if (_reviewerId == _assigneeId) _reviewerId = null; }),
       ),
       const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
+      DropdownButtonFormField<String?>(
         initialValue: _reviewerId,
         decoration: InputDecoration(labelText: tr('المراجع', 'Reviewer')),
-        items: [DropdownMenuItem<String>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.data.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
+        items: [DropdownMenuItem<String?>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.data.members.where((m) => m['membership_id'] != _assigneeId).map((m) => DropdownMenuItem<String?>(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
         onChanged: (v) => setState(() => _reviewerId = v),
       ),
       TextField(controller: _notes, decoration: InputDecoration(labelText: tr('ملاحظات', 'Notes'))),
