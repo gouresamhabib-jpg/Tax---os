@@ -7,9 +7,7 @@ begin;
 alter table taxos_prototype.tax_filing_periods
   add constraint tax_filing_periods_firm_id_id_unique unique (firm_id, id),
   add constraint tax_filing_periods_assignee_required
-    check (assignee_membership_id is not null),
-  add constraint tax_filing_periods_distinct_assignee_reviewer
-    check (reviewer_membership_id is null or reviewer_membership_id <> assignee_membership_id);
+    check (assignee_membership_id is not null);
 
 alter table taxos_prototype.work_items
   add column tax_filing_period_id uuid,
@@ -24,6 +22,16 @@ alter table taxos_prototype.work_items
   drop constraint work_items_status_check,
   add constraint work_items_status_check
     check (status in ('todo', 'in_progress', 'ready_for_review', 'blocked', 'completed', 'cancelled'));
+
+-- Preserve historical filing periods whose assignee and reviewer were set to
+-- the same member before the stricter filing dialog was introduced. New filing
+-- periods are checked by the trigger below; linked legacy tasks remain valid.
+alter table taxos_prototype.work_items
+  drop constraint work_items_distinct_assignee_reviewer_check,
+  add constraint work_items_distinct_assignee_reviewer_check
+    check (reviewer_membership_id is null
+      or reviewer_membership_id <> assignee_membership_id
+      or tax_filing_period_id is not null);
 
 create index work_items_filing_period_idx
   on taxos_prototype.work_items (firm_id, tax_filing_period_id)
@@ -49,7 +57,12 @@ begin
   end if;
 
   if new.reviewer_membership_id is not null
-     and new.reviewer_membership_id = new.assignee_membership_id then
+     and new.reviewer_membership_id = new.assignee_membership_id
+     and (
+       tg_op = 'INSERT'
+       or old.reviewer_membership_id is distinct from new.reviewer_membership_id
+       or old.assignee_membership_id is distinct from new.assignee_membership_id
+     ) then
     raise exception 'The reviewer must be different from the assigned accountant'
       using errcode = '23514';
   end if;
