@@ -155,7 +155,7 @@ returns trigger
 language plpgsql
 security invoker
 set search_path = pg_catalog, taxos_prototype
-as $
+as $$
 begin
   if old.tax_filing_period_id is not null
      and current_setting('taxos.syncing_filing_period', true) is distinct from 'on'
@@ -174,7 +174,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 revoke all on function taxos_prototype.guard_linked_work_item_changes() from public, anon, authenticated;
 
