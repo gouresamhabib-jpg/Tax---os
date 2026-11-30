@@ -146,6 +146,8 @@ jobs:
             --file "Tax - OS/database/migrations/20261130170000_repair_private_rls_helper_references.sql"
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
             --file "Tax - OS/database/migrations/20261130180000_link_filing_periods_to_work_items.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \\
+            --file "Tax - OS/database/migrations/20261130200000_client_document_vault.sql"
 
       - name: Run RLS tests against actual local Supabase Auth
         run: |
@@ -161,6 +163,10 @@ jobs:
             --set user_a="$TAXOS_TEST_USER_A" \
             --set user_b="$TAXOS_TEST_USER_B" \
             --file "Tax - OS/database/prototypes/20261130_filing_period_work_item_link_tests.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \\
+            --set user_a="$TAXOS_TEST_USER_A" \\
+            --set user_b="$TAXOS_TEST_USER_B" \\
+            --file "Tax - OS/database/prototypes/20261130_client_document_vault_tests.sql"
 
       - name: Stop disposable local Supabase
         if: always()
