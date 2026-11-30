@@ -10,6 +10,7 @@ class ClientDocumentsPanel extends StatefulWidget {
     required this.locale,
     required this.firmId,
     required this.membershipId,
+    required this.canManage,
     required this.clientsFuture,
     super.key,
   });
@@ -17,6 +18,7 @@ class ClientDocumentsPanel extends StatefulWidget {
   final String locale;
   final String firmId;
   final String membershipId;
+  final bool canManage;
   final Future<List<Map<String, dynamic>>> clientsFuture;
 
   @override
@@ -44,7 +46,7 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
         .from('client_documents')
         .select(
           'id, client_id, filing_period_id, category, title, original_file_name, '
-          'storage_path, mime_type, file_size_bytes, document_date, expires_on, created_at',
+          'storage_path, mime_type, file_size_bytes, document_date, expires_on, uploaded_by_membership_id, created_at',
         )
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
@@ -211,11 +213,12 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
                 : () => _openDocument(document['storage_path'] as String),
             icon: const Icon(Icons.open_in_new),
           ),
-          IconButton(
-            tooltip: tr('أرشفة', 'Archive'),
-            onPressed: () => _archiveDocument(document['id'] as String),
-            icon: const Icon(Icons.archive_outlined),
-          ),
+          if (widget.canManage || document['uploaded_by_membership_id'] == widget.membershipId)
+            IconButton(
+              tooltip: tr('أرشفة', 'Archive'),
+              onPressed: () => _archiveDocument(document['id'] as String),
+              icon: const Icon(Icons.archive_outlined),
+            ),
         ],
       ),
     );
