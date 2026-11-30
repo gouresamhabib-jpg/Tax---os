@@ -163,6 +163,53 @@ end;
 $$;
 
 reset role;
+
+-- Simulate a pre-existing filing period with the legacy same-person reviewer
+-- assignment. The link migration must preserve it and allow an owner-triggered
+-- backfill into the task table without changing its reviewer.
+set local session_replication_role = replica;
+insert into taxos_prototype.tax_filing_periods (
+  firm_id, client_id, client_tax_obligation_id,
+  period_start, period_end, due_date, status,
+  assignee_membership_id, reviewer_membership_id,
+  created_by_membership_id, updated_by_membership_id
+)
+values (
+  current_setting('taxos_test.firm_id')::uuid,
+  current_setting('taxos_test.client_id')::uuid,
+  current_setting('taxos_test.client_obligation_id')::uuid,
+  date '2026-07-01', date '2026-09-30', date '2026-10-15', 'not_started',
+  current_setting('taxos_test.owner_membership_id')::uuid,
+  current_setting('taxos_test.owner_membership_id')::uuid,
+  current_setting('taxos_test.owner_membership_id')::uuid,
+  current_setting('taxos_test.owner_membership_id')::uuid
+)
+returning id as legacy_filing_period_id \gset
+set local session_replication_role = origin;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'user_a', true);
+select set_config('request.jwt.claims', json_build_object('sub', :'user_a')::text, true);
+
+update taxos_prototype.tax_filing_periods
+set status = 'not_started',
+    updated_by_membership_id = :'owner_membership_id'::uuid
+where id = :'legacy_filing_period_id'::uuid;
+
+do $
+begin
+  if not exists (
+    select 1 from taxos_prototype.work_items
+    where tax_filing_period_id = :'legacy_filing_period_id'::uuid
+      and assignee_membership_id = current_setting('taxos_test.owner_membership_id')::uuid
+      and reviewer_membership_id = current_setting('taxos_test.owner_membership_id')::uuid
+  ) then
+    raise exception 'Legacy same-person filing assignments must be preserved when backfilled';
+  end if;
+end;
+$;
+
+reset role;
 rollback;
 
 \echo 'Filing-period to work-item linkage tests passed; all fixture data rolled back.'
