@@ -42,9 +42,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   Future<_FilingData> _load() async {
     final clients = await _db
         .from('clients')
-        .select('id, display_name')
+        .select('id, display_name, archived_at')
         .eq('firm_id', widget.firmId)
-        .isFilter('archived_at', null)
         .order('display_name');
     final catalogue = await _db
         .from('tax_obligation_catalog')
@@ -53,9 +52,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
         .order('name_ar');
     final clientObligations = await _db
         .from('client_tax_obligations')
-        .select('id, client_id, obligation_id')
-        .eq('firm_id', widget.firmId)
-        .eq('is_active', true);
+        .select('id, client_id, obligation_id, is_active')
+        .eq('firm_id', widget.firmId);
     final periods = await _db
         .from('tax_filing_periods')
         .select('id, client_id, client_tax_obligation_id, period_start, period_end, due_date, status, assignee_membership_id, reviewer_membership_id')
@@ -86,7 +84,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   }
 
   Future<void> _create(_FilingData data) async {
-    if (data.clients.isEmpty || data.clientObligations.isEmpty || data.members.isEmpty) {
+    if (data.clients.where((c) => c['archived_at'] == null).isEmpty || data.clientObligations.where((o) => o['is_active'] == true).isEmpty || data.members.isEmpty) {
       _message(tr('يجب ربط التزام بعميل وإضافة أعضاء للمكتب أولًا.', 'Assign an obligation to a client and add office members first.'), error: true);
       return;
     }
@@ -267,9 +265,10 @@ class _FilingDialog extends StatefulWidget {
 }
 
 class _FilingDialogState extends State<_FilingDialog> {
-  late String _clientId = (widget.data.clients.firstWhere(
-    (client) => widget.data.clientObligations.any((link) => link['client_id'] == client['id']),
-    orElse: () => widget.data.clients.first,
+  List<Map<String, dynamic>> get _activeClients => widget.data.clients.where((client) => client['archived_at'] == null).toList();
+  late String _clientId = (_activeClients.firstWhere(
+    (client) => widget.data.clientObligations.any((link) => link['client_id'] == client['id'] && link['is_active'] == true),
+    orElse: () => _activeClients.first,
   ))['id'] as String;
   String? _obligationId, _reviewerId, _due;
   late String _assigneeId = widget.currentMembershipId;
@@ -278,7 +277,7 @@ class _FilingDialogState extends State<_FilingDialog> {
   final _notes = TextEditingController();
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
-  List<Map<String, dynamic>> get _links => widget.data.clientObligations.where((x) => x['client_id'] == _clientId).toList();
+  List<Map<String, dynamic>> get _links => widget.data.clientObligations.where((x) => x['client_id'] == _clientId && x['is_active'] == true).toList();
 
   @override
   void initState() {
@@ -298,7 +297,7 @@ class _FilingDialogState extends State<_FilingDialog> {
       DropdownButtonFormField<String>(
         initialValue: _clientId,
         decoration: InputDecoration(labelText: tr('العميل', 'Client')),
-        items: widget.data.clients.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text(x['display_name'] as String))).toList(),
+        items: _activeClients.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text(x['display_name'] as String))).toList(),
         onChanged: (v) => setState(() { _clientId = v!; _obligationId = _links.isEmpty ? null : _links.first['id'] as String; }),
       ),
       const SizedBox(height: 12),
