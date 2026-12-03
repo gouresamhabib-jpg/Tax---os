@@ -6,6 +6,7 @@ import 'tax_obligations_panel.dart';
 import 'tax_filing_periods_panel.dart';
 import 'client_reports_panel.dart';
 import 'client_documents_panel.dart';
+import 'office_dashboard_panel.dart';
 import '../team/team_management_panel.dart';
 
 class SupabaseWorkspacePage extends StatefulWidget {
@@ -128,6 +129,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final destinations = [
+      NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
       NavigationDestination(icon: const Icon(Icons.people_alt_outlined), label: tr('العملاء', 'Clients')),
       NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام', 'Tasks')),
       NavigationDestination(icon: const Icon(Icons.groups_outlined), label: tr('الفريق', 'Team')),
@@ -162,6 +164,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
             child: IndexedStack(
               index: _selectedIndex,
               children: [
+                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() => _selectedIndex = 1), onOpenTasks: () => setState(() => _selectedIndex = 2), onRefresh: _refresh),
                 _ClientsPanel(
                   locale: widget.locale,
                   clientsFuture: _clientsFuture,
@@ -173,7 +176,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onOpenFilings: (clientId) => setState(() {
                     _filingClientFilterId = clientId;
                     _filingPeriodFilterId = null;
-                    _selectedIndex = 4;
+                    _selectedIndex = 5;
                   }),
                 ),
                 _TasksPanel(
@@ -209,8 +212,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
-                  onOpenTasks: () => setState(() => _selectedIndex = 1),
-                  onOpenClients: () => setState(() => _selectedIndex = 0),
+                  onOpenTasks: () => setState(() => _selectedIndex = 2),
+                  onOpenClients: () => setState(() => _selectedIndex = 1),
                   onRefreshWorkspace: _refresh,
                   filterClientId: _filingClientFilterId,
                   filterPeriodId: _filingPeriodFilterId,
