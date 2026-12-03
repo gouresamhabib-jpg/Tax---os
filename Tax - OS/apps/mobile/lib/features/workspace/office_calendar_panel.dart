@@ -31,8 +31,6 @@ class _OfficeCalendarPanelState extends State<OfficeCalendarPanel> {
     return day.subtract(Duration(days: day.weekday - DateTime.monday));
   }
 
-  String _date(DateTime value) =>
-      '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
   String _weekday(DateTime value) {
     const ar = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
