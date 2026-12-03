@@ -822,6 +822,7 @@ class _DocumentEditDialogState extends State<_DocumentEditDialog> {
   void initState() {
     super.initState();
     final d = widget.document;
+    _clientId = d['client_id'] as String;
     _title = TextEditingController(text: d['title'] as String? ?? '');
     _description = TextEditingController(text: d['description'] as String? ?? '');
     _category = d['category'] as String? ?? 'other';
