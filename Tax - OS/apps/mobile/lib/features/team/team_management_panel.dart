@@ -36,10 +36,15 @@ class _TeamManagementPanelState extends State<TeamManagementPanel> {
 
   Future<List<Map<String, dynamic>>> _loadTeam() async {
     if (!_canViewAll) return widget.membersFuture;
-    final rows = await Supabase.instance.client
-        .schema('taxos_prototype')
-        .rpc('list_firm_team', params: {'p_firm_id': widget.firmId});
-    return List<Map<String, dynamic>>.from(rows as List);
+    final result = await Supabase.instance.client.functions.invoke(
+      'team-management',
+      body: {'action': 'list_team', 'firm_id': widget.firmId},
+    );
+    final data = result.data;
+    if (result.status >= 400 || data is! Map || data['error'] != null) {
+      throw Exception(data is Map ? data['error'] : 'Could not load office team');
+    }
+    return List<Map<String, dynamic>>.from(data['members'] as List);
   }
 
   void _refresh() {
