@@ -263,6 +263,9 @@ Deno.serve(async (req: Request) => {
       eventType = transition.event;
     }
 
+    const { data: targetAuth, error: targetAuthError } = await adminClient.auth.admin.getUserById(target.user_id);
+    if (targetAuthError) throw targetAuthError;
+
     const { error: updateError } = await adminClient
       .schema(schemaName)
       .from("firm_memberships")
@@ -279,7 +282,7 @@ Deno.serve(async (req: Request) => {
         membership_id: membershipId,
         actor_user_id: user.id,
         event_type: eventType,
-        email: target.user_id,
+        email: targetAuth.user?.email?.toLowerCase() ?? null,
         old_role: target.role,
         new_role: nextRole,
         old_status: target.status,
