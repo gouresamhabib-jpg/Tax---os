@@ -280,7 +280,8 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
           .from('client_documents')
           .insert({
             'firm_id': widget.firmId,
-                'filing_period_id': draft.filingPeriodId,
+            'client_id': draft.clientId,
+            'filing_period_id': draft.filingPeriodId,
             'category': draft.category,
             'title': draft.title.trim(),
             'original_file_name': file.name,
@@ -346,7 +347,6 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
     if (draft == null || !mounted) return;
     try {
       await _db.from('client_documents').update({
-        'client_id': draft.clientId,
         'filing_period_id': draft.filingPeriodId,
         'title': draft.title,
         'description': draft.description,
