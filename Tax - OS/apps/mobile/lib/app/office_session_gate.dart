@@ -32,10 +32,18 @@ class _OfficeSessionGateState extends State<OfficeSessionGate> {
   }
 
   Future<Map<String, dynamic>?> _loadMembership() async {
-    final user = Supabase.instance.client.auth.currentUser;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
     if (user == null) return null;
 
-    final rows = await Supabase.instance.client
+    // Activates only invitations already attached to this authenticated user id.
+    // The Edge Function verifies the session before changing membership status.
+    await client.functions.invoke(
+      'team-management',
+      body: {'action': 'accept_pending'},
+    );
+
+    final rows = await client
         .schema(AppEnvironment.supabaseSchema)
         .from('firm_memberships')
         .select('id, firm_id, role, firms(name)')
