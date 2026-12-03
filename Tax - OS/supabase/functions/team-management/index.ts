@@ -136,17 +136,20 @@ Deno.serve(async (req: Request) => {
         if (data.users.length < 1000) break;
       }
 
-      let targetUserId: string;
-      let notificationSent = false;
+      // Existing accounts need an explicit invitation/acceptance flow. Do not
+      // silently attach an existing user to a firm without notifying them.
       if (existingUser) {
-        targetUserId = existingUser.id;
-      } else {
-        const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email);
-        if (error) return response({ error: error.message }, 400);
-        if (!data.user?.id) throw new Error("Auth invitation did not return a user id");
-        targetUserId = data.user.id;
-        notificationSent = true;
+        return response({
+          error: "This email already has a TaxOS account. Invitations to existing accounts require a separate verified email workflow and are not enabled yet.",
+        }, 409);
       }
+
+      const { data: invitation, error: invitationError } =
+        await adminClient.auth.admin.inviteUserByEmail(email);
+      if (invitationError) return response({ error: invitationError.message }, 400);
+      if (!invitation.user?.id) throw new Error("Auth invitation did not return a user id");
+      const targetUserId = invitation.user.id;
+      const notificationSent = true;
 
       const { data: prior, error: priorError } = await adminClient
         .schema(schemaName)
