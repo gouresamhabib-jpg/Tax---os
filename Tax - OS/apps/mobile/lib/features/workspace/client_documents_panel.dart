@@ -45,8 +45,8 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
     _documentsFuture = _db
         .from('client_documents')
         .select(
-          'id, client_id, filing_period_id, category, title, original_file_name, '
-          'storage_path, mime_type, file_size_bytes, document_date, expires_on, uploaded_by_membership_id, created_at',
+          'id, client_id, filing_period_id, category, title, description, original_file_name, '
+          'storage_path, mime_type, file_size_bytes, document_date, expires_on, financial_period_start, financial_period_end, uploaded_by_membership_id, created_at',
         )
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
@@ -166,6 +166,8 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
     final category = _categoryLabel(document['category'] as String);
     final size = _formatBytes((document['file_size_bytes'] as num).toInt());
     final periodId = document['filing_period_id'] as String?;
+    final financialStart = DateTime.tryParse(document['financial_period_start'] as String? ?? '');
+    final financialEnd = DateTime.tryParse(document['financial_period_end'] as String? ?? '');
     return ListTile(
       leading: const CircleAvatar(child: Icon(Icons.description_outlined)),
       title: Text(
@@ -181,6 +183,8 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
             Text(clientName),
             Text(category),
             Text(size),
+            if (financialStart != null || financialEnd != null)
+              Text('${tr('الفترة المالية: ', 'Financial period: ')}${financialStart == null ? '—' : _formatDate(financialStart)} – ${financialEnd == null ? '—' : _formatDate(financialEnd)}'),
             if (periodId != null)
               Text(tr('مرتبط بإقرار', 'Linked to filing')),
             if (expiry != null)
@@ -206,6 +210,12 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
       trailing: Wrap(
         spacing: 0,
         children: [
+          if (widget.canManage || document['uploaded_by_membership_id'] == widget.membershipId)
+            IconButton(
+              tooltip: tr('تعديل البيانات', 'Edit details'),
+              onPressed: () => _editDocument(document),
+              icon: const Icon(Icons.edit_outlined),
+            ),
           IconButton(
             tooltip: tr('فتح المستند', 'Open document'),
             onPressed: document['storage_path'] == null
@@ -318,6 +328,40 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
           // Keep the original upload error visible to the user.
         }
       }
+      if (mounted) _message(_friendlyError(error), error: true);
+    }
+  }
+
+  Future<void> _editDocument(Map<String, dynamic> document) async {
+    final clients = await widget.clientsFuture;
+    if (!mounted) return;
+    final draft = await showDialog<_DocumentEditDraft>(
+      context: context,
+      builder: (_) => _DocumentEditDialog(
+        locale: widget.locale,
+        clients: clients,
+        document: document,
+        firmId: widget.firmId,
+      ),
+    );
+    if (draft == null || !mounted) return;
+    try {
+      await _db.from('client_documents').update({
+        'client_id': draft.clientId,
+        'filing_period_id': draft.filingPeriodId,
+        'title': draft.title,
+        'description': draft.description,
+        'category': draft.category,
+        'document_date': draft.documentDate == null ? null : _dateOnly(draft.documentDate!),
+        'expires_on': draft.expiresOn == null ? null : _dateOnly(draft.expiresOn!),
+        'financial_period_start': draft.financialPeriodStart == null ? null : _dateOnly(draft.financialPeriodStart!),
+        'financial_period_end': draft.financialPeriodEnd == null ? null : _dateOnly(draft.financialPeriodEnd!),
+      }).eq('firm_id', widget.firmId).eq('id', document['id']);
+      if (mounted) {
+        _refresh();
+        _message(tr('تم تحديث بيانات المستند.', 'Document details updated.'));
+      }
+    } catch (error) {
       if (mounted) _message(_friendlyError(error), error: true);
     }
   }
@@ -722,4 +766,183 @@ class _PanelFrame extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+class _DocumentEditDraft {
+  const _DocumentEditDraft({
+    required this.clientId,
+    required this.title,
+    required this.description,
+    required this.category,
+    required this.filingPeriodId,
+    required this.documentDate,
+    required this.expiresOn,
+    required this.financialPeriodStart,
+    required this.financialPeriodEnd,
+  });
+  final String clientId;
+  final String title;
+  final String description;
+  final String category;
+  final String? filingPeriodId;
+  final DateTime? documentDate;
+  final DateTime? expiresOn;
+  final DateTime? financialPeriodStart;
+  final DateTime? financialPeriodEnd;
+}
+
+class _DocumentEditDialog extends StatefulWidget {
+  const _DocumentEditDialog({
+    required this.locale,
+    required this.clients,
+    required this.document,
+    required this.firmId,
+  });
+  final String locale;
+  final List<Map<String, dynamic>> clients;
+  final Map<String, dynamic> document;
+  final String firmId;
+
+  @override
+  State<_DocumentEditDialog> createState() => _DocumentEditDialogState();
+}
+
+class _DocumentEditDialogState extends State<_DocumentEditDialog> {
+  late final TextEditingController _title;
+  late final TextEditingController _description;
+  late String _clientId;
+  late String _category;
+  String? _filingPeriodId;
+  DateTime? _documentDate, _expiresOn, _financialStart, _financialEnd;
+  late Future<List<Map<String, dynamic>>> _periods;
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.document;
+    _title = TextEditingController(text: d['title'] as String? ?? '');
+    _description = TextEditingController(text: d['description'] as String? ?? '');
+    _clientId = d['client_id'] as String;
+    _category = d['category'] as String? ?? 'other';
+    _filingPeriodId = d['filing_period_id'] as String?;
+    _documentDate = DateTime.tryParse(d['document_date'] as String? ?? '');
+    _expiresOn = DateTime.tryParse(d['expires_on'] as String? ?? '');
+    _financialStart = DateTime.tryParse(d['financial_period_start'] as String? ?? '');
+    _financialEnd = DateTime.tryParse(d['financial_period_end'] as String? ?? '');
+    _loadPeriods();
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  void _loadPeriods() {
+    _periods = Supabase.instance.client
+        .schema(AppEnvironment.supabaseSchema)
+        .from('tax_filing_periods')
+        .select('id, period_start, period_end')
+        .eq('firm_id', widget.firmId)
+        .eq('client_id', _clientId)
+        .order('period_start', ascending: false);
+  }
+
+  String _dateText(DateTime? d) => d == null ? tr('غير محدد', 'Not set') :
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<DateTime?> _pick(DateTime? current) => showDatePicker(
+    context: context,
+    initialDate: current ?? DateTime.now(),
+    firstDate: DateTime(1990),
+    lastDate: DateTime(2100),
+  );
+
+  Widget _dateButton(String label, DateTime? value, ValueChanged<DateTime?> change) =>
+    Row(children: [
+      Expanded(child: OutlinedButton(
+        onPressed: () async { final v = await _pick(value); if (v != null) setState(() => change(v)); },
+        child: Text('$label: ${_dateText(value)}'),
+      )),
+      IconButton(tooltip: tr('مسح', 'Clear'), onPressed: value == null ? null : () => setState(() => change(null)), icon: const Icon(Icons.clear)),
+    ]);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('تعديل بيانات المستند', 'Edit document details')),
+    content: SizedBox(
+      width: 500,
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButtonFormField<String>(
+          initialValue: _clientId, isExpanded: true,
+          decoration: InputDecoration(labelText: tr('العميل', 'Client')),
+          items: widget.clients.map((c) => DropdownMenuItem(value: c['id'] as String, child: Text(c['display_name'] as String))).toList(),
+          onChanged: (v) { if (v == null) return; setState(() { _clientId = v; _filingPeriodId = null; _loadPeriods(); }); },
+        ),
+        const SizedBox(height: 10),
+        TextField(controller: _title, decoration: InputDecoration(labelText: tr('اسم المستند', 'Document title'))),
+        const SizedBox(height: 10),
+        TextField(controller: _description, maxLines: 3, decoration: InputDecoration(labelText: tr('الوصف / ملاحظات', 'Description / notes'))),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: _category, isExpanded: true,
+          decoration: InputDecoration(labelText: tr('التصنيف', 'Category')),
+          items: [
+            ('tax_return', 'إقرار ضريبي', 'Tax return'), ('tax_invoice', 'فاتورة ضريبية', 'Tax invoice'),
+            ('financial_statement', 'قوائم مالية', 'Financial statements'), ('bank_statement', 'كشف حساب بنكي', 'Bank statement'),
+            ('payroll', 'مرتبات', 'Payroll'), ('contract', 'عقد', 'Contract'), ('license', 'ترخيص', 'License'),
+            ('tax_notice', 'إخطار ضريبي', 'Tax notice'), ('correspondence', 'مراسلات', 'Correspondence'), ('other', 'أخرى', 'Other')
+          ].map((x) => DropdownMenuItem(value: x.$1, child: Text(tr(x.$2, x.$3)))).toList(),
+          onChanged: (v) => setState(() => _category = v ?? 'other'),
+        ),
+        const SizedBox(height: 10),
+        FutureBuilder<List<Map<String, dynamic>>>(
+          future: _periods,
+          builder: (context, snap) {
+            final rows = snap.data ?? [];
+            final valid = rows.any((r) => r['id'] == _filingPeriodId);
+            return DropdownButtonFormField<String?>(
+              initialValue: valid ? _filingPeriodId : null, isExpanded: true,
+              decoration: InputDecoration(labelText: tr('فترة الإقرار المرتبطة', 'Linked filing period')),
+              items: [
+                DropdownMenuItem<String?>(value: null, child: Text(tr('بدون ربط', 'Not linked'))),
+                ...rows.map((r) => DropdownMenuItem<String?>(value: r['id'] as String, child: Text('${r['period_start']} — ${r['period_end']}'))),
+              ],
+              onChanged: (v) => setState(() => _filingPeriodId = v),
+            );
+          },
+        ),
+        const Divider(height: 24),
+        _dateButton(tr('تاريخ المستند', 'Document date'), _documentDate, (v) => _documentDate = v),
+        _dateButton(tr('تاريخ الانتهاء', 'Expiry date'), _expiresOn, (v) => _expiresOn = v),
+        const Divider(height: 24),
+        Align(alignment: AlignmentDirectional.centerStart, child: Text(tr('الفترة المالية', 'Financial period'), style: Theme.of(context).textTheme.titleSmall)),
+        _dateButton(tr('من', 'From'), _financialStart, (v) => _financialStart = v),
+        _dateButton(tr('إلى', 'To'), _financialEnd, (v) => _financialEnd = v),
+      ])),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
+      FilledButton(onPressed: () {
+        if (_title.text.trim().isEmpty) return;
+        if (_financialStart != null && _financialEnd != null && _financialStart!.isAfter(_financialEnd!)) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('بداية الفترة المالية يجب ألا تتجاوز نهايتها.', 'Financial period start must be on or before its end.'))));
+          return;
+        }
+        if (_documentDate != null && _expiresOn != null && _expiresOn!.isBefore(_documentDate!)) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('تاريخ الانتهاء لا يمكن أن يسبق تاريخ المستند.', 'Expiry date cannot be before the document date.'))));
+          return;
+        }
+        Navigator.pop(context, _DocumentEditDraft(
+          clientId: _clientId, title: _title.text.trim(), description: _description.text.trim(),
+          category: _category, filingPeriodId: _filingPeriodId, documentDate: _documentDate,
+          expiresOn: _expiresOn, financialPeriodStart: _financialStart, financialPeriodEnd: _financialEnd,
+        ));
+      }, child: Text(tr('حفظ التعديلات', 'Save changes'))),
+    ],
+  );
 }
