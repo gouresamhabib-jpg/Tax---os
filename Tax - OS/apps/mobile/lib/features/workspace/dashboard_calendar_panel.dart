@@ -177,7 +177,7 @@ class CalendarPanel extends StatelessWidget {
           final today = DateUtils.dateOnly(DateTime.now());
           final grouped = <DateTime, List<Map<String, dynamic>>>{};
           for (final task in scheduled) {
-            final date = DateUtils.dateOnly(DateTime.parse(task['due_at'] as String).toLocal());
+            final date = DateUtils.dateOnly(DateTime.parse(task['due_at'] as String));
             grouped.putIfAbsent(date, () => []).add(task);
           }
           final dates = grouped.keys.toList()..sort();
@@ -244,14 +244,14 @@ class _TaskLine extends StatelessWidget {
     final assignee = memberNames[task['assignee_membership_id']] ??
         (ar ? 'عضو غير معروف' : 'Unknown member');
     final overdue = due != null &&
-        DateUtils.dateOnly(due.toLocal()).isBefore(DateUtils.dateOnly(DateTime.now())) &&
+        DateUtils.dateOnly(due).isBefore(DateUtils.dateOnly(DateTime.now())) &&
         !{'completed', 'cancelled'}.contains(status);
     return ListTile(
       leading: CircleAvatar(
         child: Icon(overdue ? Icons.warning_amber_outlined : Icons.task_alt_outlined),
       ),
       title: Text(task['title'] as String? ?? ''),
-      subtitle: Text('${ar ? 'المسؤول: ' : 'Assigned: '}$assignee${due == null ? '' : ' • ${MaterialLocalizations.of(context).formatMediumDate(due.toLocal())}'}'),
+      subtitle: Text('${ar ? 'المسؤول: ' : 'Assigned: '}$assignee${due == null ? '' : ' • ${MaterialLocalizations.of(context).formatMediumDate(DateTime(due.year, due.month, due.day))}'}'),
       trailing: Chip(label: Text(_status(status, ar))),
     );
   }
