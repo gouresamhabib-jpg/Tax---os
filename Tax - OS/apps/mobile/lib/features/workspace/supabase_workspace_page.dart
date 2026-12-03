@@ -6,6 +6,7 @@ import 'tax_obligations_panel.dart';
 import 'tax_filing_periods_panel.dart';
 import 'client_reports_panel.dart';
 import 'client_documents_panel.dart';
+import '../team/team_management_panel.dart';
 
 class SupabaseWorkspacePage extends StatefulWidget {
   const SupabaseWorkspacePage({
@@ -190,7 +191,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _selectedIndex = 4;
                   }),
                 ),
-                _TeamPanel(locale: widget.locale, membersFuture: _membersFuture),
+                TeamManagementPanel(
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  role: widget.role,
+                  membersFuture: _membersFuture,
+                ),
                 TaxObligationsPanel(
                   locale: widget.locale,
                   firmId: widget.firmId,
@@ -607,42 +613,6 @@ class _TasksPanel extends StatelessWidget {
     'cancelled' => tr('ملغاة', 'Cancelled'),
     _ => tr('لم تبدأ', 'To do'),
   };
-}
-
-class _TeamPanel extends StatelessWidget {
-  const _TeamPanel({required this.locale, required this.membersFuture});
-  final String locale;
-  final Future<List<Map<String, dynamic>>> membersFuture;
-
-  @override
-  Widget build(BuildContext context) => _PanelFrame(
-    title: locale == 'ar' ? 'فريق المكتب' : 'Office team',
-    subtitle: locale == 'ar' ? 'الأعضاء النشطون الذين يمكن إسناد العملاء والمهام إليهم.' : 'Active members who can be assigned to clients and tasks.',
-    child: FutureBuilder<List<Map<String, dynamic>>>(
-      future: membersFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError) return _ErrorText(error: snapshot.error.toString());
-        final members = snapshot.data ?? [];
-        if (members.isEmpty) return _EmptyState(text: locale == 'ar' ? 'لا يوجد أعضاء نشطون.' : 'No active members.');
-        return Card(
-          child: Column(
-            children: [
-              for (var i = 0; i < members.length; i++) ...[
-                if (i > 0) const Divider(height: 1),
-                ListTile(
-                  leading: CircleAvatar(child: Text((members[i]['display_name'] as String).characters.first.toUpperCase())),
-                  title: Text(members[i]['display_name'] as String),
-                  subtitle: Text(members[i]['email'] as String? ?? ''),
-                  trailing: Chip(label: Text(_roleLabel(members[i]['role'] as String, locale))),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    ),
-  );
 }
 
 class _ClientDraft {
