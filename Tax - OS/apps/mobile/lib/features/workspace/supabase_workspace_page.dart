@@ -7,6 +7,7 @@ import 'tax_filing_periods_panel.dart';
 import 'client_reports_panel.dart';
 import 'client_documents_panel.dart';
 import 'office_dashboard_panel.dart';
+import 'office_calendar_panel.dart';
 import '../team/team_management_panel.dart';
 
 class SupabaseWorkspacePage extends StatefulWidget {
@@ -137,6 +138,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
       NavigationDestination(icon: const Icon(Icons.assessment_outlined), label: tr('التقارير', 'Reports')),
       NavigationDestination(icon: const Icon(Icons.folder_copy_outlined), label: tr('المستندات', 'Documents')),
+      NavigationDestination(icon: const Icon(Icons.calendar_month_outlined), label: tr('التقويم', 'Calendar')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -236,6 +238,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   membershipId: widget.membershipId,
                   canManage: _canManage,
                   clientsFuture: _clientsFuture,
+                ),
+                OfficeCalendarPanel(
+                  locale: widget.locale,
+                  tasksFuture: _tasksFuture,
+                  clientsFuture: _clientsFuture,
+                  membersFuture: _membersFuture,
+                  onRefresh: _refresh,
                 ),
               ],
             ),
