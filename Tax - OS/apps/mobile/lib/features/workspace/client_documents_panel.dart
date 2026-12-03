@@ -280,8 +280,7 @@ class _ClientDocumentsPanelState extends State<ClientDocumentsPanel> {
           .from('client_documents')
           .insert({
             'firm_id': widget.firmId,
-            'client_id': draft.clientId,
-            'filing_period_id': draft.filingPeriodId,
+                'filing_period_id': draft.filingPeriodId,
             'category': draft.category,
             'title': draft.title.trim(),
             'original_file_name': file.name,
@@ -506,7 +505,6 @@ class _DocumentDialog extends StatefulWidget {
 
 class _DocumentDialogState extends State<_DocumentDialog> {
   late final TextEditingController _titleController;
-  late String _clientId;
   String _category = 'other';
   String? _filingPeriodId;
   DateTime? _documentDate;
@@ -825,7 +823,6 @@ class _DocumentEditDialogState extends State<_DocumentEditDialog> {
     final d = widget.document;
     _title = TextEditingController(text: d['title'] as String? ?? '');
     _description = TextEditingController(text: d['description'] as String? ?? '');
-    _clientId = d['client_id'] as String;
     _category = d['category'] as String? ?? 'other';
     _filingPeriodId = d['filing_period_id'] as String?;
     _documentDate = DateTime.tryParse(d['document_date'] as String? ?? '');
@@ -877,12 +874,9 @@ class _DocumentEditDialogState extends State<_DocumentEditDialog> {
     content: SizedBox(
       width: 500,
       child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        DropdownButtonFormField<String>(
-          initialValue: _clientId, isExpanded: true,
-          decoration: InputDecoration(labelText: tr('العميل', 'Client')),
-          items: widget.clients.map((c) => DropdownMenuItem(value: c['id'] as String, child: Text(c['display_name'] as String))).toList(),
-          onChanged: (v) { if (v == null) return; setState(() { _clientId = v; _filingPeriodId = null; _loadPeriods(); }); },
-        ),
+        Align(alignment: AlignmentDirectional.centerStart, child: Text(
+          '${tr('العميل: ', 'Client: ')}${widget.clients.firstWhere((c) => c['id'] == _clientId, orElse: () => {'display_name': tr('عميل غير متاح', 'Unavailable client')})['display_name']}',
+        )),
         const SizedBox(height: 10),
         TextField(controller: _title, decoration: InputDecoration(labelText: tr('اسم المستند', 'Document title'))),
         const SizedBox(height: 10),
