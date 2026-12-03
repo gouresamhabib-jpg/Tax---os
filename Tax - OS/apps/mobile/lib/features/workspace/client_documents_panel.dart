@@ -505,6 +505,7 @@ class _DocumentDialog extends StatefulWidget {
 
 class _DocumentDialogState extends State<_DocumentDialog> {
   late final TextEditingController _titleController;
+  late String _clientId;
   String _category = 'other';
   String? _filingPeriodId;
   DateTime? _documentDate;
