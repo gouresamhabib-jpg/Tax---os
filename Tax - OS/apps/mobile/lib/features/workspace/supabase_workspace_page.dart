@@ -204,7 +204,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onOpenFiling: (periodId) => setState(() {
                     _filingPeriodFilterId = periodId;
                     _filingClientFilterId = null;
-                    _selectedIndex = 4;
+                    _selectedIndex = 6;
                   }),
                 ),
                 TeamManagementPanel(
