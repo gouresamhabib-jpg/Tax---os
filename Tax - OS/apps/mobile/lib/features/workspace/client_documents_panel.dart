@@ -929,6 +929,10 @@ class _DocumentEditDialogState extends State<_DocumentEditDialog> {
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
       FilledButton(onPressed: () {
         if (_title.text.trim().isEmpty) return;
+        if ((_financialStart == null) != (_financialEnd == null)) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('يجب تحديد تاريخ بداية ونهاية الفترة المالية معًا، أو تركهما فارغين.', 'Enter both financial period dates, or leave both empty.'))));
+          return;
+        }
         if (_financialStart != null && _financialEnd != null && _financialStart!.isAfter(_financialEnd!)) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('بداية الفترة المالية يجب ألا تتجاوز نهايتها.', 'Financial period start must be on or before its end.'))));
           return;
