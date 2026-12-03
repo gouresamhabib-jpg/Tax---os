@@ -109,7 +109,43 @@ Deno.serve(async (req: Request) => {
       .eq("status", "active")
       .maybeSingle();
     if (actorError) throw actorError;
-    if (!actor || !["owner", "admin"].includes(actor.role)) {
+    if (!actor || !["owner", "admin", "manager"].includes(actor.role)) {
+      return response({ error: "Active office management membership required" }, 403);
+    }
+
+    if (action === "list_team") {
+      const { data: memberships, error: membersError } = await adminClient
+        .schema(schemaName)
+        .from("firm_memberships")
+        .select("id, user_id, role, status, created_at")
+        .eq("firm_id", firmId)
+        .order("created_at", { ascending: true });
+      if (membersError) throw membersError;
+
+      const members = await Promise.all((memberships ?? []).map(async (membership) => {
+        const { data: authUser, error: authUserError } =
+          await adminClient.auth.admin.getUserById(membership.user_id);
+        if (authUserError) throw authUserError;
+        const account = authUser.user;
+        const displayName =
+          (typeof account?.user_metadata?.full_name === "string" && account.user_metadata.full_name.trim()) ||
+          (typeof account?.user_metadata?.name === "string" && account.user_metadata.name.trim()) ||
+          account?.email ||
+          "";
+        return {
+          membership_id: membership.id,
+          user_id: membership.user_id,
+          display_name: displayName,
+          email: account?.email ?? "",
+          role: membership.role,
+          status: membership.status,
+          created_at: membership.created_at,
+        };
+      }));
+      return response({ members });
+    }
+
+    if (!["owner", "admin"].includes(actor.role)) {
       return response({ error: "Only office owners and admins can manage team access" }, 403);
     }
 
