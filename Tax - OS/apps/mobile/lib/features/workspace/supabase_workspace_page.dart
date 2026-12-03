@@ -859,17 +859,3 @@ class _ErrorText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(child: Padding(padding: const EdgeInsets.all(18), child: SelectableText(error, style: TextStyle(color: Theme.of(context).colorScheme.error))));
 }
-
-String _roleLabel(String role, String locale) {
-  final ar = locale == 'ar';
-  return switch (role) {
-    'owner' => ar ? 'مالك المكتب' : 'Owner',
-    'admin' => ar ? 'مدير النظام' : 'Admin',
-    'manager' => ar ? 'مدير فريق' : 'Manager',
-    'accountant' => ar ? 'محاسب' : 'Accountant',
-    'reviewer' => ar ? 'مراجع' : 'Reviewer',
-    'staff' => ar ? 'موظف' : 'Staff',
-    'read_only' => ar ? 'عرض فقط' : 'Read only',
-    _ => role,
-  };
-}
