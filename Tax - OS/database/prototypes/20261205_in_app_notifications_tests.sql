@@ -101,5 +101,23 @@ begin
   ) then
     raise exception 'Work item notification trigger is missing';
   end if;
+
+  if pg_get_functiondef('taxos_prototype.validate_work_item()'::regprocedure)
+       ilike '%taxos_prototype.is_active_firm_member%'
+     or pg_get_functiondef('taxos_prototype.validate_work_item()'::regprocedure)
+       ilike '%taxos_prototype.is_firm_manager%'
+     or pg_get_functiondef('taxos_prototype.validate_work_item()'::regprocedure)
+       ilike '%taxos_prototype.is_active_firm_membership%' then
+    raise exception 'Work item validator still references helpers in the old schema';
+  end if;
+
+  if pg_get_functiondef('taxos_prototype.validate_client_assignment()'::regprocedure)
+       ilike '%taxos_prototype.is_active_firm_member%'
+     or pg_get_functiondef('taxos_prototype.validate_client_assignment()'::regprocedure)
+       ilike '%taxos_prototype.is_firm_manager%'
+     or pg_get_functiondef('taxos_prototype.validate_client_assignment()'::regprocedure)
+       ilike '%taxos_prototype.is_active_firm_membership%' then
+    raise exception 'Client assignment validator still references helpers in the old schema';
+  end if;
 end;
 $$;
