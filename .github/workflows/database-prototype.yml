@@ -181,6 +181,10 @@ jobs:
             --file "Tax - OS/database/prototypes/20261203_team_management_tests.sql"
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
             --file "Tax - OS/database/prototypes/20261205_in_app_notifications_tests.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --set user_a="$TAXOS_TEST_USER_A" \
+            --set user_b="$TAXOS_TEST_USER_B" \
+            --file "Tax - OS/database/prototypes/20261205_in_app_notifications_integration_tests.sql"
 
       - name: Stop disposable local Supabase
         if: always()
