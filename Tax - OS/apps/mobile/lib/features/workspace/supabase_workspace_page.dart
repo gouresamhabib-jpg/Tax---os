@@ -41,6 +41,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   late Future<List<Map<String, dynamic>>> _clientsFuture;
   late Future<List<Map<String, dynamic>>> _tasksFuture;
   late Future<List<Map<String, dynamic>>> _membersFuture;
+  late Future<int> _unreadNotificationsFuture;
 
   bool get _isArabic => widget.locale == 'ar';
   bool get _canManage => const {'owner', 'admin', 'manager'}.contains(widget.role);
@@ -117,11 +118,24 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     }
   }
 
+  Future<int> _loadUnreadNotificationsCount() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return 0;
+    final rows = await _db
+        .from('notifications')
+        .select('id')
+        .eq('firm_id', widget.firmId)
+        .eq('recipient_user_id', userId)
+        .isFilter('read_at', null);
+    return rows.length;
+  }
+
   void _refresh() {
     setState(() {
       _clientsFuture = _loadClients();
       _tasksFuture = _loadTasks();
       _membersFuture = _loadMembers();
+      _unreadNotificationsFuture = _loadUnreadNotificationsCount();
       _refreshNonce++;
     });
   }
@@ -144,6 +158,14 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       appBar: AppBar(
         title: Text(widget.firmName, style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
+          FutureBuilder<int>(
+            future: _unreadNotificationsFuture,
+            builder: (context, snapshot) => IconButton(
+              tooltip: tr('الإشعارات', 'Notifications'),
+              onPressed: _openNotifications,
+              icon: _notificationIcon(snapshot.data ?? 0),
+            ),
+          ),
           IconButton(tooltip: tr('تحديث', 'Refresh'), onPressed: _refresh, icon: const Icon(Icons.refresh)),
           IconButton(tooltip: tr('تغيير اللغة', 'Change language'), onPressed: widget.onToggleLocale, icon: const Icon(Icons.language)),
           IconButton(tooltip: tr('تسجيل الخروج', 'Sign out'), onPressed: () => Supabase.instance.client.auth.signOut(), icon: const Icon(Icons.logout)),
@@ -387,6 +409,152 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       }).eq('firm_id', widget.firmId).eq('id', taskId);
       if (!mounted) return;
       _refresh();
+    } on PostgrestException catch (error) {
+      if (mounted) _showMessage(error.message, isError: true);
+    }
+  }
+
+  Widget _notificationIcon(int count) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      const Icon(Icons.notifications_outlined),
+      if (count > 0)
+        Positioned(
+          top: -7,
+          right: -9,
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.error,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              count > 9 ? '9+' : '$count',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  String _notificationTypeLabel(String type) => switch (type) {
+    'task_assigned' => tr('تم إسناد مهمة جديدة إليك', 'A new task was assigned to you'),
+    'task_reassigned' => tr('تم إعادة إسناد مهمة إليك', 'A task was reassigned to you'),
+    'task_review_assigned' => tr('تم تكليفك بمراجعة مهمة', 'You were assigned to review a task'),
+    'task_review_reassigned' => tr('تم تغيير تكليفك بمراجعة مهمة', 'A task review was reassigned to you'),
+    _ => tr('إشعار جديد', 'New notification'),
+  };
+
+  Future<void> _openNotifications() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+
+    try {
+      final result = await _db
+          .from('notifications')
+          .select('id, notification_type, title, body, created_at, read_at, entity_id')
+          .eq('firm_id', widget.firmId)
+          .eq('recipient_user_id', userId)
+          .order('created_at', ascending: false)
+          .limit(50);
+      final rows = List<Map<String, dynamic>>.from(result);
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(tr('الإشعارات', 'Notifications')),
+          content: SizedBox(
+            width: 560,
+            height: 480,
+            child: rows.isEmpty
+                ? Center(
+                    child: Text(tr('لا توجد إشعارات حتى الآن.', 'No notifications yet.')),
+                  )
+                : ListView.separated(
+                    itemCount: rows.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final row = rows[index];
+                      final createdAt = row['created_at'] as String? ?? '';
+                      final clientName = (row['body'] as String? ?? '').trim();
+                      return ListTile(
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.assignment_outlined),
+                        ),
+                        title: Text(
+                          row['title'] as String? ?? '',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text([
+                          _notificationTypeLabel(row['notification_type'] as String? ?? ''),
+                          if (clientName.isNotEmpty)
+                            tr('العميل: ', 'Client: ') + clientName,
+                          if (createdAt.length >= 16) createdAt.substring(0, 16),
+                        ].join('\n')),
+                        isThreeLine: true,
+                        trailing: row['read_at'] == null
+                            ? Icon(Icons.circle, size: 9, color: Theme.of(context).colorScheme.primary)
+                            : null,
+                        onTap: () async {
+                          try {
+                            if (row['read_at'] == null) {
+                              await _db
+                                  .from('notifications')
+                                  .update({
+                                    'read_at': DateTime.now().toUtc().toIso8601String(),
+                                  })
+                                  .eq('firm_id', widget.firmId)
+                                  .eq('recipient_user_id', userId)
+                                  .eq('id', row['id']);
+                            }
+                            if (!mounted) return;
+                            Navigator.of(dialogContext).pop();
+                            setState(() => _selectedIndex = 2);
+                            _refresh();
+                          } on PostgrestException catch (error) {
+                            if (mounted) _showMessage(error.message, isError: true);
+                          }
+                        },
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(tr('إغلاق', 'Close')),
+            ),
+            if (rows.any((row) => row['read_at'] == null))
+              TextButton(
+                onPressed: () async {
+                  try {
+                    await _db
+                        .from('notifications')
+                        .update({
+                          'read_at': DateTime.now().toUtc().toIso8601String(),
+                        })
+                        .eq('firm_id', widget.firmId)
+                        .eq('recipient_user_id', userId)
+                        .isFilter('read_at', null);
+                    if (!mounted) return;
+                    Navigator.of(dialogContext).pop();
+                    _refresh();
+                  } on PostgrestException catch (error) {
+                    if (mounted) _showMessage(error.message, isError: true);
+                  }
+                },
+                child: Text(tr('تحديد الكل كمقروء', 'Mark all as read')),
+              ),
+          ],
+        ),
+      );
     } on PostgrestException catch (error) {
       if (mounted) _showMessage(error.message, isError: true);
     }
