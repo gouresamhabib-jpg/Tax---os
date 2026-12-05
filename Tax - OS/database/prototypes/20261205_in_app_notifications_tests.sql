@@ -37,6 +37,15 @@ begin
   end if;
 
   if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'taxos_prototype'
+      and tablename = 'notifications'
+  ) then
+    raise exception 'Notifications table is not included in Supabase Realtime publication';
+  end if;
+
+  if not exists (
     select 1 from pg_indexes
     where schemaname = 'taxos_prototype'
       and tablename = 'notifications'
