@@ -448,6 +448,9 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     'task_reassigned' => tr('تم إعادة إسناد مهمة إليك', 'A task was reassigned to you'),
     'task_review_assigned' => tr('تم تكليفك بمراجعة مهمة', 'You were assigned to review a task'),
     'task_review_reassigned' => tr('تم تغيير تكليفك بمراجعة مهمة', 'A task review was reassigned to you'),
+    'task_due_today' => tr('مهمة مستحقة اليوم', 'Task due today'),
+    'task_due_soon' => tr('مهمة مستحقة غدًا', 'Task due tomorrow'),
+    'task_overdue' => tr('مهمة متأخرة', 'Overdue task'),
     _ => tr('إشعار جديد', 'New notification'),
   };
 
@@ -484,9 +487,17 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                       final row = rows[index];
                       final createdAt = row['created_at'] as String? ?? '';
                       final clientName = (row['body'] as String? ?? '').trim();
+                      final notificationType =
+                          row['notification_type'] as String? ?? '';
+                      final notificationIcon = switch (notificationType) {
+                        'task_due_today' => Icons.today_outlined,
+                        'task_due_soon' => Icons.schedule_outlined,
+                        'task_overdue' => Icons.warning_amber_rounded,
+                        _ => Icons.assignment_outlined,
+                      };
                       return ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.assignment_outlined),
+                        leading: CircleAvatar(
+                          child: Icon(notificationIcon),
                         ),
                         title: Text(
                           row['title'] as String? ?? '',
