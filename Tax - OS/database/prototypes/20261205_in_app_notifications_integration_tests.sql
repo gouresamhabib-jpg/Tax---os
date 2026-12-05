@@ -13,6 +13,8 @@
 
 begin;
 
+select set_config('taxos_test.user_b', :'user_b', true);
+
 insert into taxos_prototype.firms (name, created_by)
 values ('Notification Test Firm', :'user_a'::uuid)
 returning id as test_firm_id \gset
@@ -38,8 +40,6 @@ select set_config('taxos_test.firm_id', :'test_firm_id', true);
 select set_config('taxos_test.owner_membership_id', :'owner_membership_id', true);
 select set_config('taxos_test.employee_membership_id', :'employee_membership_id', true);
 select set_config('taxos_test.client_id', :'test_client_id', true);
-select set_config('taxos_test.user_b', :'user_b', true);
-
 -- Owner creates a task for the employee; only the employee should be notified.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', :'user_a', true);
