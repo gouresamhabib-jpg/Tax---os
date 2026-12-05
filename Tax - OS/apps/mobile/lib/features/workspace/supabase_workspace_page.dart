@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -42,6 +44,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   late Future<List<Map<String, dynamic>>> _tasksFuture;
   late Future<List<Map<String, dynamic>>> _membersFuture;
   late Future<int> _unreadNotificationsFuture;
+  RealtimeChannel? _notificationChannel;
 
   bool get _isArabic => widget.locale == 'ar';
   bool get _canManage => const {'owner', 'admin', 'manager'}.contains(widget.role);
@@ -51,6 +54,41 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   void initState() {
     super.initState();
     _refresh();
+    _subscribeToNotifications();
+  }
+
+  void _subscribeToNotifications() {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+
+    _notificationChannel = Supabase.instance.client
+        .channel('taxos-notifications-${widget.firmId}-$userId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: AppEnvironment.supabaseSchema,
+          table: 'notifications',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'recipient_user_id',
+            value: userId,
+          ),
+          callback: (_) {
+            if (!mounted) return;
+            setState(() {
+              _unreadNotificationsFuture = _loadUnreadNotificationsCount();
+            });
+          },
+        )
+        .subscribe();
+  }
+
+  @override
+  void dispose() {
+    final channel = _notificationChannel;
+    if (channel != null) {
+      unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
+    }
+    super.dispose();
   }
 
   Future<List<Map<String, dynamic>>> _loadClients() async {
