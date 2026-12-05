@@ -157,6 +157,33 @@ cross join (
     (1, 'Due tomorrow reminder test')
 ) as due_tasks(due_offset, task_title);
 
+-- A task waiting for review should route its due reminder to the reviewer, not the preparer.
+insert into taxos_prototype.work_items (
+  firm_id,
+  client_id,
+  title,
+  status,
+  assignee_membership_id,
+  reviewer_membership_id,
+  due_at,
+  created_by_membership_id,
+  updated_by_membership_id
+)
+values (
+  current_setting('taxos_test.firm_id')::uuid,
+  current_setting('taxos_test.client_id')::uuid,
+  'Ready for review reminder test',
+  'ready_for_review',
+  current_setting('taxos_test.employee_membership_id')::uuid,
+  current_setting('taxos_test.owner_membership_id')::uuid,
+  (((now() at time zone 'Africa/Cairo')::date + 1)::timestamp at time zone 'Africa/Cairo'),
+  current_setting('taxos_test.owner_membership_id')::uuid,
+  current_setting('taxos_test.owner_membership_id')::uuid
+)
+returning id as review_work_item_id \gset;
+
+select set_config('taxos_test.review_work_item_id', :'review_work_item_id', true);
+
 reset role;
 
 do $body$
@@ -167,7 +194,7 @@ begin
   v_first_run := private.enqueue_task_due_notifications(true);
   v_second_run := private.enqueue_task_due_notifications(true);
 
-  if v_first_run <> 3 or v_second_run <> 0 then
+  if v_first_run <> 4 or v_second_run <> 0 then
     raise exception 'Due reminder idempotency failed: first run %, second run %',
       v_first_run, v_second_run;
   end if;
@@ -179,17 +206,29 @@ begin
       and recipient_user_id = current_setting('taxos_test.user_b')::uuid
       and notification_type in ('task_due_today', 'task_due_soon', 'task_overdue')
   ) <> 3 then
-    raise exception 'Expected exactly three due reminder notifications for the assignee';
+    raise exception 'Expected three due reminders for the active assignee';
+  end if;
+
+  if not exists (
+    select 1
+    from taxos_prototype.notifications
+    where firm_id = current_setting('taxos_test.firm_id')::uuid
+      and recipient_user_id = current_setting('taxos_test.user_a')::uuid
+      and entity_id = current_setting('taxos_test.review_work_item_id')::uuid
+      and notification_type = 'task_due_soon'
+  ) then
+    raise exception 'A task ready for review must notify its active reviewer';
   end if;
 
   if exists (
     select 1
     from taxos_prototype.notifications
     where firm_id = current_setting('taxos_test.firm_id')::uuid
-      and recipient_user_id = current_setting('taxos_test.user_a')::uuid
-      and notification_type in ('task_due_today', 'task_due_soon', 'task_overdue')
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
+      and entity_id = current_setting('taxos_test.review_work_item_id')::uuid
+      and notification_type = 'task_due_soon'
   ) then
-    raise exception 'Due reminders must not be sent to the reviewer instead of the assignee';
+    raise exception 'A task ready for review must not send its reminder to the preparer';
   end if;
 end;
 $body$;
@@ -202,7 +241,7 @@ select set_config('request.jwt.claims', json_build_object('sub', :'user_b')::tex
 do $$
 begin
   if (select count(*) from taxos_prototype.notifications
-      where firm_id = current_setting('taxos_test.firm_id')::uuid) <> 8 then
+      where firm_id = current_setting('taxos_test.firm_id')::uuid) <> 9 then
     raise exception 'Recipient-only notification visibility failed';
   end if;
 end;
