@@ -157,7 +157,7 @@ jobs:
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
             --file "Tax - OS/database/migrations/20261203132000_team_management_service_role_grants.sql"
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
-            --file "Tax - OS/database/migrations/20261205110000_in_app_notifications.sql"
+            --file "Tax - OS/database/migrations/20261205082948_in_app_notifications.sql"
 
       - name: Run RLS tests against actual local Supabase Auth
         run: |
