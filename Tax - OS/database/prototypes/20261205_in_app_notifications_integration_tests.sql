@@ -99,7 +99,7 @@ where id = current_setting('taxos_test.work_item_id')::uuid;
 
 reset role;
 
-do $
+do $body$
 begin
   if (
     select count(*)
@@ -121,7 +121,7 @@ begin
     raise exception 'Reviewer reassignment notification is missing';
   end if;
 end;
-$;
+$body$;
 
 -- Add one overdue, one due-today, and one due-tomorrow task for the employee.
 set local role authenticated;
@@ -159,7 +159,7 @@ cross join (
 
 reset role;
 
-do $
+do $body$
 declare
   v_first_run integer;
   v_second_run integer;
@@ -192,7 +192,7 @@ begin
     raise exception 'Due reminders must not be sent to the reviewer instead of the assignee';
   end if;
 end;
-$;
+$body$;
 
 -- The employee can see only their own notifications and update only read_at.
 set local role authenticated;
