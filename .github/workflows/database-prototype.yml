@@ -162,6 +162,8 @@ jobs:
             --file "Tax - OS/database/migrations/20261205083634_task_due_reminders.sql"
           psql "$DB_URL" --set ON_ERROR_STOP=1 \
             --file "Tax - OS/database/migrations/20261205083751_task_due_reminders_responsibility.sql"
+          psql "$DB_URL" --set ON_ERROR_STOP=1 \
+            --file "Tax - OS/database/migrations/20261205084126_fix_moved_rls_helper_references.sql"
 
       - name: Run RLS tests against actual local Supabase Auth
         run: |
