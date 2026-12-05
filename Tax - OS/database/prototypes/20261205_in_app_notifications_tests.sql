@@ -1,0 +1,72 @@
+-- Structural and privilege checks for per-member in-app notifications.
+do $$
+declare
+  v_table oid := to_regclass('taxos_prototype.notifications');
+  v_function oid := to_regprocedure('private.notify_work_item_assignees()');
+begin
+  if v_table is null then
+    raise exception 'taxos_prototype.notifications table is missing';
+  end if;
+
+  if not (select relrowsecurity from pg_class where oid = v_table) then
+    raise exception 'RLS must be enabled on notifications';
+  end if;
+
+  if v_function is null then
+    raise exception 'Private task notification trigger function is missing';
+  end if;
+
+  if has_function_privilege('anon', v_function, 'EXECUTE')
+     or has_function_privilege('authenticated', v_function, 'EXECUTE') then
+    raise exception 'Notification trigger function must not be callable by client roles';
+  end if;
+
+  if not has_table_privilege('authenticated', v_table, 'SELECT') then
+    raise exception 'Authenticated users need SELECT on notifications';
+  end if;
+
+  if has_table_privilege('authenticated', v_table, 'INSERT')
+     or has_table_privilege('authenticated', v_table, 'DELETE') then
+    raise exception 'Client roles must not insert or delete notifications';
+  end if;
+
+  if not has_column_privilege('authenticated', v_table, 'read_at', 'UPDATE') then
+    raise exception 'Recipients need column-level UPDATE on read_at';
+  end if;
+
+  if has_column_privilege('authenticated', v_table, 'title', 'UPDATE')
+     or has_column_privilege('authenticated', v_table, 'recipient_user_id', 'UPDATE') then
+    raise exception 'Recipients must not edit notification content or ownership';
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'taxos_prototype'
+      and tablename = 'notifications'
+      and policyname = 'notifications_select_recipient'
+      and cmd = 'SELECT'
+  ) then
+    raise exception 'Recipient-only SELECT policy is missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'taxos_prototype'
+      and tablename = 'notifications'
+      and policyname = 'notifications_update_recipient_read_state'
+      and cmd = 'UPDATE'
+  ) then
+    raise exception 'Recipient-only read-state UPDATE policy is missing';
+  end if;
+
+  if not exists (
+    select 1
+    from pg_trigger
+    where tgrelid = 'taxos_prototype.work_items'::regclass
+      and tgname = 'work_items_z_create_notifications'
+      and not tgisinternal
+  ) then
+    raise exception 'Work item notification trigger is missing';
+  end if;
+end;
+$$;
