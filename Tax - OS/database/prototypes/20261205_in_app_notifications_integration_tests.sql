@@ -180,7 +180,7 @@ values (
   current_setting('taxos_test.owner_membership_id')::uuid,
   current_setting('taxos_test.owner_membership_id')::uuid
 )
-returning id as review_work_item_id \gset;
+returning id as review_work_item_id \gset
 
 select set_config('taxos_test.review_work_item_id', :'review_work_item_id', true);
 
