@@ -18,7 +18,7 @@ values ('Notification Test Firm', :'user_a'::uuid)
 returning id as test_firm_id \gset
 
 insert into taxos_prototype.firm_memberships (firm_id, user_id, role, status)
-values (:'test_firm_id'::uuid, :'user_b'::uuid, 'accountant', 'active');
+values (:'test_firm_id'::uuid, current_setting('taxos_test.user_b')::uuid, 'accountant', 'active');
 
 select id as owner_membership_id
 from taxos_prototype.firm_memberships
@@ -27,7 +27,7 @@ where firm_id = :'test_firm_id'::uuid and user_id = :'user_a'::uuid
 
 select id as employee_membership_id
 from taxos_prototype.firm_memberships
-where firm_id = :'test_firm_id'::uuid and user_id = :'user_b'::uuid
+where firm_id = :'test_firm_id'::uuid and user_id = current_setting('taxos_test.user_b')::uuid
 \gset
 
 insert into taxos_prototype.clients (firm_id, client_type, display_name, created_by)
@@ -38,6 +38,7 @@ select set_config('taxos_test.firm_id', :'test_firm_id', true);
 select set_config('taxos_test.owner_membership_id', :'owner_membership_id', true);
 select set_config('taxos_test.employee_membership_id', :'employee_membership_id', true);
 select set_config('taxos_test.client_id', :'test_client_id', true);
+select set_config('taxos_test.user_b', :'user_b', true);
 
 -- Owner creates a task for the employee; only the employee should be notified.
 set local role authenticated;
@@ -74,7 +75,7 @@ begin
     select count(*)
     from taxos_prototype.notifications
     where firm_id = current_setting('taxos_test.firm_id')::uuid
-      and recipient_user_id = :'user_b'::uuid
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
       and entity_id = current_setting('taxos_test.work_item_id')::uuid
       and notification_type = 'task_assigned'
   ) <> 1 then
@@ -103,7 +104,7 @@ begin
     select count(*)
     from taxos_prototype.notifications
     where firm_id = current_setting('taxos_test.firm_id')::uuid
-      and recipient_user_id = :'user_b'::uuid
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
       and entity_id = current_setting('taxos_test.work_item_id')::uuid
   ) <> 2 then
     raise exception 'Assignee and reviewer changes must produce two employee notifications';
@@ -112,7 +113,7 @@ begin
   if not exists (
     select 1 from taxos_prototype.notifications
     where firm_id = current_setting('taxos_test.firm_id')::uuid
-      and recipient_user_id = :'user_b'::uuid
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
       and entity_id = current_setting('taxos_test.work_item_id')::uuid
       and notification_type = 'task_review_reassigned'
   ) then
