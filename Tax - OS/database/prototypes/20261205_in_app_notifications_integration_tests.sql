@@ -13,6 +13,7 @@
 
 begin;
 
+select set_config('taxos_test.user_a', :'user_a', true);
 select set_config('taxos_test.user_b', :'user_b', true);
 
 insert into taxos_prototype.firms (name, created_by)
@@ -98,7 +99,7 @@ where id = current_setting('taxos_test.work_item_id')::uuid;
 
 reset role;
 
-do $$
+do $
 begin
   if (
     select count(*)
@@ -120,7 +121,78 @@ begin
     raise exception 'Reviewer reassignment notification is missing';
   end if;
 end;
-$$;
+$;
+
+-- Add one overdue, one due-today, and one due-tomorrow task for the employee.
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'user_a', true);
+select set_config('request.jwt.claims', json_build_object('sub', :'user_a')::text, true);
+
+insert into taxos_prototype.work_items (
+  firm_id,
+  client_id,
+  title,
+  assignee_membership_id,
+  reviewer_membership_id,
+  due_at,
+  created_by_membership_id,
+  updated_by_membership_id
+)
+select
+  current_setting('taxos_test.firm_id')::uuid,
+  current_setting('taxos_test.client_id')::uuid,
+  task_title,
+  current_setting('taxos_test.employee_membership_id')::uuid,
+  current_setting('taxos_test.owner_membership_id')::uuid,
+  (cairo_today + due_offset)::timestamp at time zone 'Africa/Cairo',
+  current_setting('taxos_test.owner_membership_id')::uuid,
+  current_setting('taxos_test.owner_membership_id')::uuid
+from (
+  select (now() at time zone 'Africa/Cairo')::date as cairo_today
+) as dates
+cross join (
+  values
+    (-1, 'Overdue reminder test'),
+    (0, 'Due today reminder test'),
+    (1, 'Due tomorrow reminder test')
+) as due_tasks(due_offset, task_title);
+
+reset role;
+
+do $
+declare
+  v_first_run integer;
+  v_second_run integer;
+begin
+  v_first_run := private.enqueue_task_due_notifications(true);
+  v_second_run := private.enqueue_task_due_notifications(true);
+
+  if v_first_run <> 3 or v_second_run <> 0 then
+    raise exception 'Due reminder idempotency failed: first run %, second run %',
+      v_first_run, v_second_run;
+  end if;
+
+  if (
+    select count(*)
+    from taxos_prototype.notifications
+    where firm_id = current_setting('taxos_test.firm_id')::uuid
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
+      and notification_type in ('task_due_today', 'task_due_soon', 'task_overdue')
+  ) <> 3 then
+    raise exception 'Expected exactly three due reminder notifications for the assignee';
+  end if;
+
+  if exists (
+    select 1
+    from taxos_prototype.notifications
+    where firm_id = current_setting('taxos_test.firm_id')::uuid
+      and recipient_user_id = current_setting('taxos_test.user_a')::uuid
+      and notification_type in ('task_due_today', 'task_due_soon', 'task_overdue')
+  ) then
+    raise exception 'Due reminders must not be sent to the reviewer instead of the assignee';
+  end if;
+end;
+$;
 
 -- The employee can see only their own notifications and update only read_at.
 set local role authenticated;
@@ -130,7 +202,7 @@ select set_config('request.jwt.claims', json_build_object('sub', :'user_b')::tex
 do $$
 begin
   if (select count(*) from taxos_prototype.notifications
-      where firm_id = current_setting('taxos_test.firm_id')::uuid) <> 2 then
+      where firm_id = current_setting('taxos_test.firm_id')::uuid) <> 8 then
     raise exception 'Recipient-only notification visibility failed';
   end if;
 end;
