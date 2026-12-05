@@ -3,6 +3,7 @@ do $$
 declare
   v_table oid := to_regclass('taxos_prototype.notifications');
   v_function oid := to_regprocedure('private.notify_work_item_assignees()');
+  v_due_function oid := to_regprocedure('private.enqueue_task_due_notifications(boolean)');
 begin
   if v_table is null then
     raise exception 'taxos_prototype.notifications table is missing';
@@ -14,6 +15,38 @@ begin
 
   if v_function is null then
     raise exception 'Private task notification trigger function is missing';
+  end if;
+
+  if v_due_function is null then
+    raise exception 'Private scheduled due notification function is missing';
+  end if;
+
+  if has_function_privilege('anon', v_due_function, 'EXECUTE')
+     or has_function_privilege('authenticated', v_due_function, 'EXECUTE') then
+    raise exception 'Scheduled due notification function must not be callable by client roles';
+  end if;
+
+  if not exists (
+    select 1 from cron.job
+    where jobname = 'taxos-task-due-notifications'
+      and schedule = '0 * * * *'
+      and active = true
+      and username = 'postgres'
+  ) then
+    raise exception 'Hourly Cairo-time due reminder cron job is missing or inactive';
+  end if;
+
+  if not exists (
+    select 1 from pg_indexes
+    where schemaname = 'taxos_prototype'
+      and tablename = 'notifications'
+      and indexname = 'notifications_firm_dedupe_key_uidx'
+  ) then
+    raise exception 'Firm-scoped notification deduplication index is missing';
+  end if;
+
+  if has_column_privilege('authenticated', v_table, 'dedupe_key', 'UPDATE') then
+    raise exception 'Recipients must not edit notification deduplication keys';
   end if;
 
   if has_function_privilege('anon', v_function, 'EXECUTE')
