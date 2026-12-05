@@ -210,6 +210,25 @@ begin
   end if;
 
   if not exists (
+    select 1 from taxos_prototype.notifications
+    where firm_id = current_setting('taxos_test.firm_id')::uuid
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
+      and notification_type = 'task_overdue'
+  ) or not exists (
+    select 1 from taxos_prototype.notifications
+    where firm_id = current_setting('taxos_test.firm_id')::uuid
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
+      and notification_type = 'task_due_today'
+  ) or not exists (
+    select 1 from taxos_prototype.notifications
+    where firm_id = current_setting('taxos_test.firm_id')::uuid
+      and recipient_user_id = current_setting('taxos_test.user_b')::uuid
+      and notification_type = 'task_due_soon'
+  ) then
+    raise exception 'Overdue, due-today, and due-soon reminders must all be generated';
+  end if;
+
+  if not exists (
     select 1
     from taxos_prototype.notifications
     where firm_id = current_setting('taxos_test.firm_id')::uuid
