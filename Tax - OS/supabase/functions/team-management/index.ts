@@ -181,7 +181,9 @@ Deno.serve(async (req: Request) => {
       }
 
       const { data: invitation, error: invitationError } =
-        await adminClient.auth.admin.inviteUserByEmail(email);
+        await adminClient.auth.admin.inviteUserByEmail(email, {
+          redirectTo: "https://taxos-office.pages.dev",
+        });
       if (invitationError) return response({ error: invitationError.message }, 400);
       if (!invitation.user?.id) throw new Error("Auth invitation did not return a user id");
       const targetUserId = invitation.user.id;
