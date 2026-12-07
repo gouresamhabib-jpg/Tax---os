@@ -108,7 +108,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     }
     return List<Map<String, dynamic>>.from(rows).map((client) {
       final assigned = grouped[client['id']] ?? [];
-      final primary = assigned.where((a) => a['assignment_role'] == 'primary').map((a) => a['member_id'] as String).firstOrNull;
+      final primaryMembers = assigned.where((a) => a['assignment_role'] == 'primary').map((a) => a['member_id'] as String).toList();
+      final primary = primaryMembers.isEmpty ? null : primaryMembers.first;
       return {...client, 'responsible_membership_id': primary, 'responsible_membership_ids': assigned.map((a) => a['member_id'] as String).toList()};
     }).toList();
   }
@@ -783,7 +784,7 @@ class _ClientsPanel extends StatelessWidget {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 180),
                           child: Text(
-                            tr('المسؤولون: ', 'Assigned: ') + (((clients[i]['responsible_membership_ids'] as List?) ?? []).map((id) => memberNames[id] ?? '').where((v) => v.isNotEmpty).join('، ').ifEmpty(tr('غير محدد', 'Unassigned'))),
+                            tr('المسؤولون: ', 'Assigned: ') + (() { final assignedNames = (((clients[i]['responsible_membership_ids'] as List?) ?? []).map((id) => memberNames[id] ?? '').where((v) => v.isNotEmpty).join('، ')); return assignedNames.isEmpty ? tr('غير محدد', 'Unassigned') : assignedNames; })(),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
