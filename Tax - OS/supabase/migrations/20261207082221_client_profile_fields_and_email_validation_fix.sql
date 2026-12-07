@@ -12,7 +12,7 @@ alter table taxos_prototype.clients
   check (
     email is null
     or btrim(email) = ''
-    or email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$'
+    or email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}$'
   );
 
 alter table taxos_prototype.clients
