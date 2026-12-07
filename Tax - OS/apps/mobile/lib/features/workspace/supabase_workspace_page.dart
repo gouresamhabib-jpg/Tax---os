@@ -512,6 +512,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           .isFilter('archived_at', null)
           .order('created_at', ascending: false);
 
+      final activityRows = await _db.from('client_activity_events')
+          .select('id, event_type, title_ar, title_en, description, actor_membership_id, occurred_at')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .order('occurred_at', ascending: false)
+          .limit(100);
+
       final tasks = await _db.from('work_items')
           .select('id, title, status, due_at, assignee_membership_id, priority')
           .eq('firm_id', widget.firmId)
@@ -668,6 +675,32 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                   }
                                 },
                               ),
+                            ),
+                        ]),
+                        const SizedBox(height: 18),
+                        _profileSection(tr('سجل النشاط والمتابعة', 'Activity and audit history'), [
+                          if (activityRows.isEmpty)
+                            Text(tr('لا توجد أنشطة مسجلة حتى الآن.', 'No activity has been recorded yet.')),
+                          for (final activity in activityRows)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.history_outlined),
+                              title: Text(_isArabic
+                                  ? activity['title_ar'] as String
+                                  : activity['title_en'] as String),
+                              subtitle: Text([
+                                if ((activity['description'] as String?)?.isNotEmpty == true)
+                                  activity['description'] as String,
+                                if (activity['actor_membership_id'] != null)
+                                  tr('بواسطة: ', 'By: ') +
+                                      (names[activity['actor_membership_id']] ??
+                                          tr('عضو بالفريق', 'Team member')),
+                                if (activity['occurred_at'] != null)
+                                  (activity['occurred_at'] as String)
+                                      .replaceFirst('T', ' ')
+                                      .substring(0, 16),
+                              ].join(' • ')),
                             ),
                         ]),
                       ],
