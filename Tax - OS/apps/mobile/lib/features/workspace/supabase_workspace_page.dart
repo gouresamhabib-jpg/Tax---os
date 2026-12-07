@@ -513,7 +513,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           .order('created_at', ascending: false);
 
       final activityRows = await _db.from('client_activity_events')
-          .select('id, event_type, title_ar, title_en, description, actor_membership_id, occurred_at')
+          .select('id, event_type, title_ar, title_en, description, actor_membership_id, occurred_at, metadata')
           .eq('firm_id', widget.firmId)
           .eq('client_id', clientId)
           .order('occurred_at', ascending: false)
@@ -692,14 +692,28 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                               subtitle: Text([
                                 if ((activity['description'] as String?)?.isNotEmpty == true)
                                   activity['description'] as String,
+                                if ((activity['metadata'] as Map?)?['member_id'] != null)
+                                  tr('المسؤول: ', 'Assigned member: ') +
+                                      (names[(activity['metadata'] as Map)['member_id']] ??
+                                          tr('عضو بالفريق', 'Team member')),
+                                if ((activity['metadata'] as Map?)?['new_assignee'] != null)
+                                  tr('المسؤول الجديد: ', 'New assignee: ') +
+                                      (names[(activity['metadata'] as Map)['new_assignee']] ??
+                                          tr('عضو بالفريق', 'Team member')),
+                                if ((activity['metadata'] as Map?)?['new_reviewer'] != null)
+                                  tr('المراجع الجديد: ', 'New reviewer: ') +
+                                      (names[(activity['metadata'] as Map)['new_reviewer']] ??
+                                          tr('عضو بالفريق', 'Team member')),
                                 if (activity['actor_membership_id'] != null)
                                   tr('بواسطة: ', 'By: ') +
                                       (names[activity['actor_membership_id']] ??
                                           tr('عضو بالفريق', 'Team member')),
                                 if (activity['occurred_at'] != null)
-                                  (activity['occurred_at'] as String)
-                                      .replaceFirst('T', ' ')
-                                      .substring(0, 16),
+                                  DateTime.parse(activity['occurred_at'] as String)
+                                      .toLocal()
+                                      .toString()
+                                      .substring(0, 16)
+                                      .replaceFirst('T', ' '),
                               ].join(' • ')),
                             ),
                         ]),
