@@ -255,6 +255,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   canManage: _canManage,
                   onRefresh: _refresh,
                   onAdd: _addTask,
+                  onEdit: _editTask,
                   onStatusChanged: _changeTaskStatus,
                   onOpenFiling: (periodId) => setState(() {
                     _filingPeriodFilterId = periodId;
@@ -761,6 +762,57 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     }
   }
 
+  Future<void> _editTask(Map<String, dynamic> task) async {
+    if (!_canManage || task['tax_filing_period_id'] != null) return;
+    final clients = await _clientsFuture;
+    final members = await _membersFuture;
+    if (!mounted || members.isEmpty) return;
+    final draft = await showDialog<_TaskDraft>(
+      context: context,
+      builder: (_) => _TaskDialog(
+        locale: widget.locale,
+        clients: clients,
+        members: members,
+        currentMembershipId: widget.membershipId,
+        task: task,
+      ),
+    );
+    if (draft == null) return;
+    final assignmentChanged =
+        task['assignee_membership_id'] != draft.assigneeId ||
+        task['reviewer_membership_id'] != draft.reviewerId;
+    try {
+      final updated = await _db.from('work_items').update({
+        'title': draft.title,
+        'priority': draft.priority,
+        'assignee_membership_id': draft.assigneeId,
+        'reviewer_membership_id': draft.reviewerId,
+        'due_at': draft.dueAt == null
+            ? null
+            : DateTime.utc(
+                draft.dueAt!.year,
+                draft.dueAt!.month,
+                draft.dueAt!.day,
+              ).toIso8601String(),
+        'updated_by_membership_id': widget.membershipId,
+        if (assignmentChanged)
+          'assignment_change_reason': 'Reassigned from TaxOS task screen',
+      }).eq('firm_id', widget.firmId).eq('id', task['id'])
+        .select('id')
+        .maybeSingle();
+      if (updated == null) {
+        throw Exception(tr('لم يتم تحديث المهمة. تحقق من صلاحياتك.', 'Task was not updated. Check your permissions.'));
+      }
+      if (!mounted) return;
+      _refresh();
+      _showMessage(tr('تم حفظ تعديلات المهمة.', 'Task changes saved.'));
+    } on PostgrestException catch (error) {
+      if (mounted) _showMessage('${error.message} (code: ${error.code ?? 'unknown'})', isError: true);
+    } catch (error) {
+      if (mounted) _showMessage(error.toString(), isError: true);
+    }
+  }
+
   Future<void> _changeTaskStatus(String taskId, String status) async {
     try {
       await _db.from('work_items').update({
@@ -1041,6 +1093,7 @@ class _TasksPanel extends StatelessWidget {
     required this.canManage,
     required this.onRefresh,
     required this.onAdd,
+    required this.onEdit,
     required this.onStatusChanged,
     required this.onOpenFiling,
   });
@@ -1052,6 +1105,7 @@ class _TasksPanel extends StatelessWidget {
   final bool canManage;
   final VoidCallback onRefresh;
   final VoidCallback onAdd;
+  final ValueChanged<Map<String, dynamic>> onEdit;
   final Future<void> Function(String id, String status) onStatusChanged;
   final ValueChanged<String> onOpenFiling;
 
@@ -1130,23 +1184,36 @@ class _TasksPanel extends StatelessWidget {
                                       tr('تم إنشاؤها تلقائيًا من التزام العميل', 'Automatically created from client obligation'),
                                   ].where((s) => s.isNotEmpty).join(' • ')),
                                 ),
-                                trailing: PopupMenuButton<String>(
-                                  enabled: task['tax_filing_period_id'] == null,
-                                  tooltip: tr('تغيير الحالة', 'Change status'),
-                                  onSelected: (status) => onStatusChanged(
-                                    task['id'] as String,
-                                    status,
-                                  ),
-                                  itemBuilder: (_) => [
-                                    PopupMenuItem(value: 'todo', child: Text(tr('لم تبدأ', 'To do'))),
-                                    PopupMenuItem(value: 'in_progress', child: Text(tr('جاري التنفيذ', 'In progress'))),
-                                    PopupMenuItem(value: 'ready_for_review', child: Text(tr('جاهزة للمراجعة', 'Ready for review'))),
-                                    PopupMenuItem(value: 'blocked', child: Text(tr('متوقفة', 'Blocked'))),
-                                    PopupMenuItem(value: 'completed', child: Text(tr('مكتملة', 'Completed'))),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (canManage)
+                                      IconButton(
+                                        tooltip: tr('تعديل وإعادة إسناد', 'Edit and reassign'),
+                                        onPressed: task['tax_filing_period_id'] == null
+                                            ? () => onEdit(task)
+                                            : null,
+                                        icon: const Icon(Icons.edit_outlined),
+                                      ),
+                                    PopupMenuButton<String>(
+                                      enabled: task['tax_filing_period_id'] == null,
+                                      tooltip: tr('تغيير الحالة', 'Change status'),
+                                      onSelected: (status) => onStatusChanged(
+                                        task['id'] as String,
+                                        status,
+                                      ),
+                                      itemBuilder: (_) => [
+                                        PopupMenuItem(value: 'todo', child: Text(tr('لم تبدأ', 'To do'))),
+                                        PopupMenuItem(value: 'in_progress', child: Text(tr('جاري التنفيذ', 'In progress'))),
+                                        PopupMenuItem(value: 'ready_for_review', child: Text(tr('جاهزة للمراجعة', 'Ready for review'))),
+                                        PopupMenuItem(value: 'blocked', child: Text(tr('متوقفة', 'Blocked'))),
+                                        PopupMenuItem(value: 'completed', child: Text(tr('مكتملة', 'Completed'))),
+                                      ],
+                                      child: Chip(
+                                        label: Text(_statusLabel(task['status'] as String)),
+                                      ),
+                                    ),
                                   ],
-                                  child: Chip(
-                                    label: Text(_statusLabel(task['status'] as String)),
-                                  ),
                                 ),
                               ),
                             ],
@@ -1274,32 +1341,58 @@ class _TaskDraft {
 }
 
 class _TaskDialog extends StatefulWidget {
-  const _TaskDialog({required this.locale, required this.clients, required this.members, required this.currentMembershipId});
+  const _TaskDialog({
+    required this.locale,
+    required this.clients,
+    required this.members,
+    required this.currentMembershipId,
+    this.task,
+  });
   final String locale;
   final List<Map<String, dynamic>> clients;
   final List<Map<String, dynamic>> members;
   final String currentMembershipId;
+  final Map<String, dynamic>? task;
   @override
   State<_TaskDialog> createState() => _TaskDialogState();
 }
 
 class _TaskDialogState extends State<_TaskDialog> {
   final _form = GlobalKey<FormState>();
-  final _title = TextEditingController();
-  late String _clientId = widget.clients.first['id'] as String;
-  late String _assignee = widget.currentMembershipId;
+  late final TextEditingController _title;
+  late String _clientId;
+  late String _assignee;
   String? _reviewer;
   DateTime? _dueAt;
-  String _priority = 'normal';
+  late String _priority;
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
+
+  @override
+  void initState() {
+    super.initState();
+    final task = widget.task;
+    _title = TextEditingController(text: task?['title'] as String? ?? '');
+    _clientId = task?['client_id'] as String? ?? widget.clients.first['id'] as String;
+    _assignee = task?['assignee_membership_id'] as String? ?? widget.currentMembershipId;
+    _reviewer = task?['reviewer_membership_id'] as String?;
+    _dueAt = DateTime.tryParse(task?['due_at'] as String? ?? '');
+    _priority = task?['priority'] as String? ?? 'normal';
+    if (!widget.members.any((m) => m['membership_id'] == _assignee)) {
+      _assignee = widget.members.first['membership_id'] as String;
+    }
+    if (_reviewer != null &&
+        !widget.members.any((m) => m['membership_id'] == _reviewer)) {
+      _reviewer = null;
+    }
+  }
 
   @override
   void dispose() { _title.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('إضافة مهمة', 'Add task')),
+    title: Text(tr(widget.task == null ? 'إضافة مهمة' : 'تعديل المهمة', widget.task == null ? 'Add task' : 'Edit task')),
     content: SizedBox(
       width: 440,
       child: Form(
@@ -1309,12 +1402,24 @@ class _TaskDialogState extends State<_TaskDialog> {
           children: [
             TextFormField(controller: _title, decoration: InputDecoration(labelText: tr('عنوان المهمة', 'Task title')), validator: (v) => (v == null || v.trim().isEmpty) ? tr('هذا الحقل مطلوب', 'Required') : null),
             const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: _clientId,
-              decoration: InputDecoration(labelText: tr('العميل', 'Client')),
-              items: widget.clients.map((c) => DropdownMenuItem(value: c['id'] as String, child: Text(c['display_name'] as String))).toList(),
-              onChanged: (v) => setState(() => _clientId = v ?? _clientId),
-            ),
+            if (widget.task == null)
+              DropdownButtonFormField<String>(
+                initialValue: _clientId,
+                decoration: InputDecoration(labelText: tr('العميل', 'Client')),
+                items: widget.clients.map((c) => DropdownMenuItem(value: c['id'] as String, child: Text(c['display_name'] as String))).toList(),
+                onChanged: (v) => setState(() => _clientId = v ?? _clientId),
+              )
+            else
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: InputDecorator(
+                  decoration: InputDecoration(labelText: tr('العميل', 'Client')),
+                  child: Text(widget.clients.firstWhere(
+                    (c) => c['id'] == _clientId,
+                    orElse: () => {'display_name': tr('عميل غير معروف', 'Unknown client')},
+                  )['display_name'] as String),
+                ),
+              ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: _assignee,
