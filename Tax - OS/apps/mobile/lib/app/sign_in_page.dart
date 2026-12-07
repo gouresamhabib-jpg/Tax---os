@@ -114,13 +114,20 @@ class _SignInPageState extends State<SignInPage> {
       );
       if (!mounted) return;
       if (response.session == null) {
+        final existingAccount =
+            response.user?.identities?.isEmpty ?? false;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              tr(
-                'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب ثم سجل الدخول.',
-                'Account created. Confirm your email, then sign in.',
-              ),
+              existingAccount
+                  ? tr(
+                      'هذا البريد مسجل بالفعل في TaxOS. ارجع وسجّل الدخول، أو استخدم «نسيت كلمة المرور؟» إذا كنت لا تتذكرها. لن يتم إرسال رسالة إنشاء حساب جديدة.',
+                      'This email already has a TaxOS account. Sign in, or use “Forgot password?” if needed. No new account confirmation email will be sent.',
+                    )
+                  : tr(
+                      'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب ثم سجل الدخول.',
+                      'Account created. Confirm your email, then sign in.',
+                    ),
             ),
           ),
         );
