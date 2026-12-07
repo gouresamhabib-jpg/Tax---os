@@ -172,12 +172,71 @@ Deno.serve(async (req: Request) => {
         if (data.users.length < 1000) break;
       }
 
-      // Existing accounts need an explicit invitation/acceptance flow. Do not
-      // silently attach an existing user to a firm without notifying them.
+      // Existing accounts are linked only as pending invitations. The account
+      // becomes an active firm member when that exact user authenticates and the
+      // accept_pending action runs in OfficeSessionGate.
       if (existingUser) {
+        const { data: prior, error: priorError } = await adminClient
+          .schema(schemaName)
+          .from("firm_memberships")
+          .select("id, role, status")
+          .eq("firm_id", firmId)
+          .eq("user_id", existingUser.id)
+          .maybeSingle();
+        if (priorError) throw priorError;
+
+        if (prior && prior.status !== "revoked") {
+          return response({
+            error: prior.status === "active"
+              ? "This person is already a member of the office"
+              : "An invitation or membership already exists for this person",
+          }, 409);
+        }
+
+        let membershipId: string;
+        if (prior) {
+          const { data, error } = await adminClient
+            .schema(schemaName)
+            .from("firm_memberships")
+            .update({ role, status: "invited", updated_at: new Date().toISOString() })
+            .eq("id", prior.id)
+            .select("id")
+            .single();
+          if (error) throw error;
+          membershipId = data.id;
+        } else {
+          const { data, error } = await adminClient
+            .schema(schemaName)
+            .from("firm_memberships")
+            .insert({ firm_id: firmId, user_id: existingUser.id, role, status: "invited" })
+            .select("id")
+            .single();
+          if (error) throw error;
+          membershipId = data.id;
+        }
+
+        const { error: eventError } = await adminClient
+          .schema(schemaName)
+          .from("firm_membership_events")
+          .insert({
+            firm_id: firmId,
+            membership_id: membershipId,
+            actor_user_id: user.id,
+            event_type: "invited",
+            email,
+            old_role: prior?.role ?? null,
+            new_role: role,
+            old_status: prior?.status ?? null,
+            new_status: "invited",
+          });
+        if (eventError) throw eventError;
+
         return response({
-          error: "This email already has a TaxOS account. Invitations to existing accounts require a separate verified email workflow and are not enabled yet.",
-        }, 409);
+          membership_id: membershipId,
+          notification_sent: false,
+          existing_account: true,
+          activation: "next_sign_in",
+        });
       }
 
       const { data: invitation, error: invitationError } =
