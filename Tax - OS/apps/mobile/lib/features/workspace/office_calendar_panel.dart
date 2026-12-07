@@ -22,6 +22,7 @@ class OfficeCalendarPanel extends StatefulWidget {
 
 class _OfficeCalendarPanelState extends State<OfficeCalendarPanel> {
   late DateTime _weekStart = _startOfWeek(DateTime.now());
+  String _selectedMemberId = '';
 
   bool get _ar => widget.locale == 'ar';
   String tr(String ar, String en) => _ar ? ar : en;
@@ -67,11 +68,15 @@ class _OfficeCalendarPanelState extends State<OfficeCalendarPanel> {
           final memberNames = {
             for (final item in members) item['membership_id']: item['display_name'],
           };
+          final filteredTasks = tasks.where((task) {
+            return _selectedMemberId.isEmpty ||
+                task['assignee_membership_id']?.toString() == _selectedMemberId;
+          }).toList();
           final weekDays = List.generate(
             7,
             (index) => _weekStart.add(Duration(days: index)),
           );
-          final datedTasks = tasks.where((task) {
+          final datedTasks = filteredTasks.where((task) {
             final due = task['due_at'];
             return due != null && DateTime.tryParse(due.toString()) != null;
           }).toList();
@@ -131,6 +136,35 @@ class _OfficeCalendarPanelState extends State<OfficeCalendarPanel> {
                           icon: const Icon(Icons.refresh),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: SizedBox(
+                        width: 360,
+                        child: DropdownButtonFormField<String>(
+                          value: _selectedMemberId,
+                          decoration: InputDecoration(
+                            labelText: tr('عرض مهام الموظف', 'Show tasks for'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            DropdownMenuItem(
+                              value: '',
+                              child: Text(tr('كل موظفي المكتب', 'All office members')),
+                            ),
+                            for (final member in members)
+                              DropdownMenuItem(
+                                value: member['membership_id'].toString(),
+                                child: Text(member['display_name']?.toString() ?? ''),
+                              ),
+                          ],
+                          onChanged: (value) => setState(() {
+                            _selectedMemberId = value ?? '';
+                          }),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     Card(
