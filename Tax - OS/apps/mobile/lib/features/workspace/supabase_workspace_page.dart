@@ -1428,23 +1428,49 @@ class _TaskDialogState extends State<_TaskDialog> {
               ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
+              key: ValueKey('task-assignee-$_assignee'),
+              isExpanded: true,
               initialValue: _assignee,
               decoration: InputDecoration(labelText: tr('المسؤول عن التنفيذ', 'Assignee')),
-              items: widget.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text(m['display_name'] as String))).toList(),
+              items: widget.members
+                  .where((m) => (m['membership_id'] as String?)?.isNotEmpty == true)
+                  .map((m) => DropdownMenuItem<String>(
+                        value: m['membership_id'] as String,
+                        child: Text((m['display_name'] as String?)?.trim().isNotEmpty == true
+                            ? m['display_name'] as String
+                            : tr('عضو بالفريق', 'Team member')),
+                      ))
+                  .toList(),
               onChanged: (v) => setState(() {
-                _assignee = v ?? _assignee;
+                if (v == null) return;
+                _assignee = v;
                 if (_reviewer == _assignee) _reviewer = null;
               }),
             ),
             const SizedBox(height: 10),
-            DropdownButtonFormField<String?>(
-              initialValue: _reviewer,
+            DropdownButtonFormField<String>(
+              key: ValueKey('task-reviewer-$_assignee-${_reviewer ?? 'none'}'),
+              isExpanded: true,
+              initialValue: _reviewer ?? '__none__',
               decoration: InputDecoration(labelText: tr('المراجع (اختياري)', 'Reviewer (optional)')),
               items: [
-                DropdownMenuItem<String?>(value: null, child: Text(tr('بدون مراجع', 'No reviewer'))),
-                ...widget.members.where((m) => m['membership_id'] != _assignee).map((m) => DropdownMenuItem<String?>(value: m['membership_id'] as String, child: Text(m['display_name'] as String))),
+                DropdownMenuItem<String>(
+                  value: '__none__',
+                  child: Text(tr('بدون مراجع', 'No reviewer')),
+                ),
+                ...widget.members
+                    .where((m) => (m['membership_id'] as String?)?.isNotEmpty == true &&
+                        m['membership_id'] != _assignee)
+                    .map((m) => DropdownMenuItem<String>(
+                          value: m['membership_id'] as String,
+                          child: Text((m['display_name'] as String?)?.trim().isNotEmpty == true
+                              ? m['display_name'] as String
+                              : tr('عضو بالفريق', 'Team member')),
+                        )),
               ],
-              onChanged: (v) => setState(() => _reviewer = v),
+              onChanged: (v) => setState(() {
+                _reviewer = v == null || v == '__none__' ? null : v;
+              }),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
