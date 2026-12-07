@@ -143,7 +143,7 @@ class _OfficeCalendarPanelState extends State<OfficeCalendarPanel> {
                       child: SizedBox(
                         width: 360,
                         child: DropdownButtonFormField<String>(
-                          value: _selectedMemberId,
+                          initialValue: _selectedMemberId,
                           decoration: InputDecoration(
                             labelText: tr('عرض مهام الموظف', 'Show tasks for'),
                             border: const OutlineInputBorder(),
