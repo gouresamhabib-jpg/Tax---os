@@ -1236,6 +1236,8 @@ class _TasksPanelState extends State<_TasksPanel> {
             !dueDay.isAfter(today.add(const Duration(days: 7)));
       case 'in_progress':
         return status == 'in_progress';
+      case 'review':
+        return status == 'ready_for_review';
       case 'completed':
         return status == 'completed';
       default:
@@ -1291,6 +1293,7 @@ class _TasksPanelState extends State<_TasksPanel> {
                 final soonCount = tasks.where((t) => _matchesFor(t, 'soon', today)).length;
                 final progressCount = tasks.where((t) => t['status'] == 'in_progress').length;
                 final completedCount = tasks.where((t) => t['status'] == 'completed').length;
+                final reviewCount = tasks.where((t) => t['status'] == 'ready_for_review').length;
                 final visibleTasks = tasks.where((t) => _matchesFilter(t, today)).toList();
 
                 final groupedTasks = <String, List<Map<String, dynamic>>>{};
@@ -1316,6 +1319,12 @@ class _TasksPanelState extends State<_TasksPanel> {
                         _metric(tr('مكتملة', 'Completed'), completedCount, Icons.task_alt, Colors.green),
                       ],
                     ),
+                    Row(
+                      children: [
+                        _metric(tr('بانتظار المراجعة', 'Awaiting review'), reviewCount, Icons.fact_check_outlined, Colors.deepPurple),
+                        const Expanded(child: SizedBox()),
+                      ],
+                    ),
                     const SizedBox(height: 8),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -1326,6 +1335,7 @@ class _TasksPanelState extends State<_TasksPanel> {
                             ('overdue', tr('المتأخرة', 'Overdue')),
                             ('soon', tr('المستحقة قريبًا', 'Due soon')),
                             ('in_progress', tr('جاري التنفيذ', 'In progress')),
+                            ('review', tr('بانتظار المراجعة', 'Awaiting review')),
                             ('completed', tr('المكتملة', 'Completed')),
                           ])
                             Padding(
@@ -1384,6 +1394,7 @@ class _TasksPanelState extends State<_TasksPanel> {
                                         icon: const Icon(Icons.edit_outlined),
                                       ),
                                     if (task['status'] == 'ready_for_review' &&
+                                        task['tax_filing_period_id'] == null &&
                                         (widget.canManage || task['reviewer_membership_id'] == widget.currentMembershipId))
                                       IconButton(
                                         tooltip: tr('مراجعة واعتماد المهمة', 'Review and approve task'),
@@ -1402,7 +1413,8 @@ class _TasksPanelState extends State<_TasksPanel> {
                                         PopupMenuItem(value: 'in_progress', child: Text(tr('جاري التنفيذ', 'In progress'))),
                                         PopupMenuItem(value: 'ready_for_review', child: Text(tr('جاهزة للمراجعة', 'Ready for review'))),
                                         PopupMenuItem(value: 'blocked', child: Text(tr('متوقفة', 'Blocked'))),
-                                        PopupMenuItem(value: 'completed', child: Text(tr('مكتملة', 'Completed'))),
+                                        if (widget.canManage || task['reviewer_membership_id'] == null)
+                                          PopupMenuItem(value: 'completed', child: Text(tr('مكتملة', 'Completed'))),
                                       ],
                                       child: Chip(label: Text(_statusLabel(task['status'] as String))),
                                     ),
