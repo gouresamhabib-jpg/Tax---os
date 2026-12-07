@@ -123,7 +123,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   Future<List<Map<String, dynamic>>> _loadTasks() async {
     final rows = await _db
         .from('work_items')
-        .select('id, title, client_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id')
+        .select('id, title, client_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id, client_tax_obligation_id')
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('due_at');
@@ -929,6 +929,8 @@ class _TasksPanel extends StatelessWidget {
                                           (task['due_at'] as String).substring(0, 10),
                                     if (task['tax_filing_period_id'] != null)
                                       tr('مرتبطة بمتابعة إقرار', 'Linked to filing workflow'),
+                                    if (task['client_tax_obligation_id'] != null)
+                                      tr('تم إنشاؤها تلقائيًا من التزام العميل', 'Automatically created from client obligation'),
                                   ].where((s) => s.isNotEmpty).join(' • ')),
                                 ),
                                 trailing: PopupMenuButton<String>(
