@@ -1338,6 +1338,97 @@ class _TasksPanelState extends State<_TasksPanel> {
   }
 }
 
+class _ClientDraft {
+  const _ClientDraft({required this.name, required this.legalName, required this.type, required this.taxId, required this.phone, required this.email, required this.notes, required this.legalForm, required this.investmentAuthority, required this.commercialRegister, required this.address, required this.activity, required this.responsibleMembershipIds});
+  final String name, legalName, type, taxId, phone, email, notes, legalForm, investmentAuthority, commercialRegister, address, activity;
+  final List<String> responsibleMembershipIds;
+}
+
+class _ClientDialog extends StatefulWidget {
+  const _ClientDialog({required this.locale, required this.members, required this.currentMembershipId, this.client});
+  final String locale;
+  final List<Map<String, dynamic>> members;
+  final String currentMembershipId;
+  final Map<String, dynamic>? client;
+  @override
+  State<_ClientDialog> createState() => _ClientDialogState();
+}
+
+class _ClientDialogState extends State<_ClientDialog> {
+  final _form = GlobalKey<FormState>();
+  late final TextEditingController _name, _legalName, _tax, _phone, _email, _notes, _commercialRegister, _address, _activity;
+  late String _type, _legalForm, _authority;
+  late final Set<String> _responsibles;
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+  static const _forms = ['منشأة فردية', 'شركة تضامن', 'شركة توصية بسيطة', 'شركة شخص واحد', 'شركة ذات مسئولية محدودة', 'شركة مساهمة'];
+  static const _authorities = ['الإسكندرية', 'القاهرة', '6 أكتوبر'];
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.client;
+    final address = c?['address'];
+    _name = TextEditingController(text: c?['display_name'] as String? ?? '');
+    _legalName = TextEditingController(text: c?['legal_name'] as String? ?? '');
+    _tax = TextEditingController(text: c?['tax_registration_number'] as String? ?? '');
+    _phone = TextEditingController(text: c?['phone'] as String? ?? '');
+    _email = TextEditingController(text: c?['email'] as String? ?? '');
+    _notes = TextEditingController(text: c?['notes'] as String? ?? '');
+    _commercialRegister = TextEditingController(text: c?['commercial_register_number'] as String? ?? '');
+    _address = TextEditingController(text: address is Map ? address['line1']?.toString() ?? '' : '');
+    _activity = TextEditingController(text: c?['business_activity'] as String? ?? '');
+    _type = c?['client_type'] as String? ?? 'company';
+    _legalForm = c?['legal_form'] as String? ?? '';
+    _authority = c?['investment_authority'] as String? ?? '';
+    _responsibles = Set<String>.from((c?['responsible_membership_ids'] as List?)?.cast<String>() ?? [widget.currentMembershipId]);
+  }
+
+  @override
+  void dispose() { _name.dispose(); _legalName.dispose(); _tax.dispose(); _phone.dispose(); _email.dispose(); _notes.dispose(); _commercialRegister.dispose(); _address.dispose(); _activity.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr(widget.client == null ? 'إضافة عميل جديد' : 'تعديل بيانات العميل', widget.client == null ? 'Add client' : 'Edit client')),
+    content: SizedBox(width: 560, child: Form(key: _form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextFormField(controller: _name, decoration: InputDecoration(labelText: tr('اسم العميل / المنشأة', 'Client / entity name')), validator: (v) => v == null || v.trim().isEmpty ? tr('هذا الحقل مطلوب', 'Required') : null),
+      const SizedBox(height: 10),
+      TextFormField(controller: _legalName, decoration: InputDecoration(labelText: tr('الاسم القانوني (إن وجد)', 'Registered legal name (optional)'))),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(initialValue: _type, decoration: InputDecoration(labelText: tr('صفة العميل', 'Client category')), items: [DropdownMenuItem(value: 'company', child: Text(tr('منشأة / شركة', 'Business entity'))), DropdownMenuItem(value: 'individual', child: Text(tr('فرد', 'Individual')))], onChanged: (v) => setState(() => _type = v ?? 'company')),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(initialValue: _forms.contains(_legalForm) ? _legalForm : null, decoration: InputDecoration(labelText: tr('نوع الكيان القانوني', 'Legal entity type')), items: _forms.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _legalForm = v ?? '')),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(initialValue: _authorities.contains(_authority) ? _authority : null, decoration: InputDecoration(labelText: tr('هيئة الاستثمار', 'Investment authority')), items: _authorities.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _authority = v ?? '')),
+      const SizedBox(height: 10),
+      TextFormField(controller: _commercialRegister, decoration: InputDecoration(labelText: tr('رقم السجل التجاري', 'Commercial registration number'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _tax, decoration: InputDecoration(labelText: tr('رقم التسجيل الضريبي (اختياري)', 'Tax registration number (optional)'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _address, decoration: InputDecoration(labelText: tr('العنوان', 'Address'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _activity, maxLines: 2, decoration: InputDecoration(labelText: tr('النشاط', 'Business activity'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _phone, decoration: InputDecoration(labelText: tr('الهاتف (اختياري)', 'Phone (optional)'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: tr('البريد الإلكتروني (اختياري)', 'Email (optional)'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _notes, maxLines: 2, decoration: InputDecoration(labelText: tr('ملاحظات', 'Notes'))),
+      const Divider(height: 24),
+      Align(alignment: AlignmentDirectional.centerStart, child: Text(tr('المسؤولون عن العميل (يمكن اختيار أكثر من شخص)', 'Responsible members (select multiple)'), style: const TextStyle(fontWeight: FontWeight.w800))),
+      for (final member in widget.members) CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _responsibles.contains(member['membership_id']), title: Text(member['display_name'] as String), onChanged: (v) => setState(() { final id = member['membership_id'] as String; if (v == true) { _responsibles.add(id); } else { _responsibles.remove(id); } })),
+    ])))),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
+      FilledButton(onPressed: () { if (!_form.currentState!.validate()) return; Navigator.pop(context, _ClientDraft(
+        name: _name.text.trim(), legalName: _legalName.text.trim(), type: _type, taxId: _tax.text.trim(), phone: _phone.text.trim(), email: _email.text.trim(), notes: _notes.text.trim(),
+        legalForm: _legalForm, investmentAuthority: _authority, commercialRegister: _commercialRegister.text.trim(), address: _address.text.trim(), activity: _activity.text.trim(), responsibleMembershipIds: _responsibles.toList(),
+      )); }, child: Text(tr('حفظ', 'Save'))),
+    ],
+  );
+}
+
+
 class _TaskDraft {
   const _TaskDraft(this.title, this.clientId, this.assigneeId, this.reviewerId, this.dueAt, this.priority);
   final String title;
