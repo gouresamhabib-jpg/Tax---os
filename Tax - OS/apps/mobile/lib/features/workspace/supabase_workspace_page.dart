@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_environment.dart';
 import 'tax_obligations_panel.dart';
@@ -92,27 +93,23 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   }
 
   Future<List<Map<String, dynamic>>> _loadClients() async {
-    final rows = await _db
-        .from('clients')
-        .select('id, client_type, display_name, email, phone, notes, archived_at')
+    final rows = await _db.from('clients')
+        .select('id, client_type, display_name, legal_name, legal_form, investment_authority, commercial_register_number, business_activity, address, email, phone, notes, archived_at')
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('display_name');
-    final assignments = await _db
-        .from('client_assignments')
-        .select('client_id, member_id')
+    final assignments = await _db.from('client_assignments')
+        .select('client_id, member_id, assignment_role')
         .eq('firm_id', widget.firmId)
-        .eq('assignment_role', 'primary')
         .isFilter('ended_at', null);
-    final responsibleByClient = {
-      for (final assignment in assignments)
-        assignment['client_id'] as String: assignment['member_id'] as String,
-    };
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final assignment in assignments) {
+      grouped.putIfAbsent(assignment['client_id'] as String, () => []).add(assignment);
+    }
     return List<Map<String, dynamic>>.from(rows).map((client) {
-      return {
-        ...client,
-        'responsible_membership_id': responsibleByClient[client['id']],
-      };
+      final assigned = grouped[client['id']] ?? [];
+      final primary = assigned.where((a) => a['assignment_role'] == 'primary').map((a) => a['member_id'] as String).firstOrNull;
+      return {...client, 'responsible_membership_id': primary, 'responsible_membership_ids': assigned.map((a) => a['member_id'] as String).toList()};
     }).toList();
   }
 
@@ -235,6 +232,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onRefresh: _refresh,
                   onAdd: _addClient,
                   onAssign: _assignClient,
+                  onEdit: _editClient,
+                  onOpenClient: _openClientDetails,
                   onOpenFilings: (clientId) => setState(() {
                     _filingClientFilterId = clientId;
                     _filingPeriodFilterId = null;
@@ -332,39 +331,130 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     try {
       final user = Supabase.instance.client.auth.currentUser!;
       final row = await _db.from('clients').insert({
-        'firm_id': widget.firmId,
-        'client_type': draft.type,
-        'display_name': draft.name,
-        'email': _emptyToNull(draft.email),
-        'phone': _emptyToNull(draft.phone),
-        'notes': _emptyToNull(draft.notes),
-        'created_by': user.id,
+        'firm_id': widget.firmId, 'client_type': draft.type, 'display_name': draft.name,
+        'legal_form': _emptyToNull(draft.legalForm), 'investment_authority': _emptyToNull(draft.investmentAuthority),
+        'commercial_register_number': _emptyToNull(draft.commercialRegister), 'business_activity': _emptyToNull(draft.activity),
+        'address': {'line1': draft.address}, 'email': _emptyToNull(draft.email), 'phone': _emptyToNull(draft.phone),
+        'notes': _emptyToNull(draft.notes), 'created_by': user.id,
       }).select('id').single();
       if (draft.taxId.trim().isNotEmpty) {
         await _db.from('client_identifiers').insert({
-          'firm_id': widget.firmId,
-          'client_id': row['id'],
-          'identifier_type': 'tax_registration',
-          'identifier_value': draft.taxId.trim(),
-          'normalized_value': draft.taxId.trim().replaceAll(RegExp(r'\s+'), ''),
+          'firm_id': widget.firmId, 'client_id': row['id'], 'identifier_type': 'tax_registration',
+          'identifier_value': draft.taxId.trim(), 'normalized_value': draft.taxId.trim().replaceAll(RegExp(r'\\s+'), ''),
           'label': 'Tax registration number',
         });
       }
-      await _db.from('client_assignments').insert({
-        'firm_id': widget.firmId,
-        'client_id': row['id'],
-        'member_id': draft.responsibleMembershipId,
-        'assignment_role': 'primary',
-        'assigned_by_membership_id': widget.membershipId,
-      });
+      await _saveClientAssignments(row['id'] as String, draft.responsibleMembershipIds);
       if (!mounted) return;
       _refresh();
-      _showMessage(tr('تم حفظ العميل وتحديد المسؤول.', 'Client saved and responsibility assigned.'));
+      _showMessage(tr('تم حفظ العميل وتحديد المسؤولين.', 'Client saved and responsible members assigned.'));
     } on PostgrestException catch (error) {
       if (mounted) _showMessage(error.message, isError: true);
-    } catch (_) {
-      if (mounted) _showMessage(tr('تعذر حفظ العميل.', 'Could not save the client.'), isError: true);
+    } catch (error) {
+      if (mounted) _showMessage(error.toString(), isError: true);
     }
+  }
+
+  Future<void> _saveClientAssignments(String clientId, List<String> memberIds) async {
+    final active = await _db.from('client_assignments').select('id')
+        .eq('firm_id', widget.firmId).eq('client_id', clientId).isFilter('ended_at', null);
+    for (final assignment in active) {
+      await _db.from('client_assignments').update({
+        'ended_at': DateTime.now().toUtc().toIso8601String(),
+        'ended_by_membership_id': widget.membershipId,
+        'end_reason': 'Client responsibilities updated in TaxOS',
+      }).eq('id', assignment['id']);
+    }
+    for (var i = 0; i < memberIds.length; i++) {
+      await _db.from('client_assignments').insert({
+        'firm_id': widget.firmId, 'client_id': clientId, 'member_id': memberIds[i],
+        'assignment_role': i == 0 ? 'primary' : 'supporting',
+        'assigned_by_membership_id': widget.membershipId,
+      });
+    }
+  }
+
+  Future<void> _editClient(Map<String, dynamic> client) async {
+    final members = await _membersFuture;
+    if (!mounted) return;
+    final draft = await showDialog<_ClientDraft>(
+      context: context,
+      builder: (_) => _ClientDialog(locale: widget.locale, members: members, currentMembershipId: widget.membershipId, client: client),
+    );
+    if (draft == null) return;
+    try {
+      await _db.from('clients').update({
+        'client_type': draft.type, 'display_name': draft.name,
+        'legal_form': _emptyToNull(draft.legalForm), 'investment_authority': _emptyToNull(draft.investmentAuthority),
+        'commercial_register_number': _emptyToNull(draft.commercialRegister), 'business_activity': _emptyToNull(draft.activity),
+        'address': {'line1': draft.address}, 'email': _emptyToNull(draft.email), 'phone': _emptyToNull(draft.phone),
+        'notes': _emptyToNull(draft.notes), 'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('firm_id', widget.firmId).eq('id', client['id']);
+      await _saveClientAssignments(client['id'] as String, draft.responsibleMembershipIds);
+      if (!mounted) return;
+      _refresh();
+      _showMessage(tr('تم تحديث بيانات العميل والمسؤولين.', 'Client details and responsible members updated.'));
+    } on PostgrestException catch (error) {
+      if (mounted) _showMessage(error.message, isError: true);
+    } catch (error) {
+      if (mounted) _showMessage(error.toString(), isError: true);
+    }
+  }
+
+  Future<void> _openClientDetails(Map<String, dynamic> client) async {
+    try {
+      final docs = await _db.from('client_documents')
+          .select('id, title, original_file_name, storage_path, category')
+          .eq('firm_id', widget.firmId).eq('client_id', client['id'])
+          .isFilter('archived_at', null).order('created_at', ascending: false);
+      if (!mounted) return;
+      final members = await _membersFuture;
+      final names = {for (final m in members) m['membership_id'] as String: m['display_name'] as String};
+      await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+        title: Text(client['display_name'] as String),
+        content: SizedBox(width: 620, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _detailLine(tr('الشكل القانوني', 'Legal form'), client['legal_form'] as String? ?? ''),
+            _detailLine(tr('هيئة الاستثمار', 'Investment authority'), client['investment_authority'] as String? ?? ''),
+            _detailLine(tr('رقم السجل التجاري', 'Commercial register'), client['commercial_register_number'] as String? ?? ''),
+            _detailLine(tr('النشاط', 'Activity'), client['business_activity'] as String? ?? ''),
+            _detailLine(tr('العنوان', 'Address'), (client['address'] as Map?)?['line1']?.toString() ?? ''),
+            _detailLine(tr('الهاتف', 'Phone'), client['phone'] as String? ?? ''),
+            _detailLine(tr('البريد الإلكتروني', 'Email'), client['email'] as String? ?? ''),
+            _detailLine(tr('المسؤولون', 'Responsible members'), ((client['responsible_membership_ids'] as List?) ?? []).map((id) => names[id] ?? '').where((v) => v.isNotEmpty).join('، ')),
+            const Divider(height: 24),
+            Text(tr('مستندات العميل', 'Client documents'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            if (docs.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(tr('لا توجد مستندات لهذا العميل.', 'No documents for this client yet.'))),
+            for (final doc in docs) ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.insert_drive_file_outlined),
+              title: Text(doc['original_file_name'] as String? ?? doc['title'] as String),
+              subtitle: Text(doc['title'] as String),
+              trailing: IconButton(icon: const Icon(Icons.open_in_new), tooltip: tr('فتح الملف', 'Open file'),
+                onPressed: doc['storage_path'] == null ? null : () async {
+                  try {
+                    final url = await Supabase.instance.client.storage.from('taxos-client-documents').createSignedUrl(doc['storage_path'] as String, 60);
+                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                  } catch (error) { if (mounted) _showMessage(error.toString(), isError: true); }
+                }),
+            ),
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق', 'Close'))),
+          if (_canManage) FilledButton.icon(onPressed: () { Navigator.pop(dialogContext); _editClient(client); }, icon: const Icon(Icons.edit_outlined), label: Text(tr('تعديل بيانات العميل', 'Edit client'))),
+        ],
+      ));
+    } catch (error) { if (mounted) _showMessage(error.toString(), isError: true); }
+  }
+
+  Widget _detailLine(String label, String value) {
+    if (value.trim().isEmpty) return const SizedBox.shrink();
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [SizedBox(width: 150, child: Text(label, style: const TextStyle(color: Colors.black54))), Expanded(child: Text(value))],
+    ));
   }
 
   Future<void> _assignClient(String clientId, String memberId) async {
@@ -630,6 +720,8 @@ class _ClientsPanel extends StatelessWidget {
     required this.onRefresh,
     required this.onAdd,
     required this.onAssign,
+    required this.onEdit,
+    required this.onOpenClient,
     required this.onOpenFilings,
   });
 
@@ -640,6 +732,8 @@ class _ClientsPanel extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onAdd;
   final Future<void> Function(String clientId, String memberId) onAssign;
+  final Future<void> Function(Map<String, dynamic> client) onEdit;
+  final Future<void> Function(Map<String, dynamic> client) onOpenClient;
   final ValueChanged<String> onOpenFilings;
 
   bool get ar => locale == 'ar';
@@ -670,12 +764,13 @@ class _ClientsPanel extends StatelessWidget {
                   for (var i = 0; i < clients.length; i++) ...[
                     if (i > 0) const Divider(height: 1),
                     ListTile(
-                      onTap: () => onOpenFilings(clients[i]['id'] as String),
+                      onTap: () => onOpenClient(clients[i]),
                       leading: CircleAvatar(child: Icon(clients[i]['client_type'] == 'company' ? Icons.business_outlined : Icons.person_outline)),
                       title: Text(clients[i]['display_name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Text([
+                        if ((clients[i]['legal_form'] as String?)?.isNotEmpty == true) clients[i]['legal_form'] as String,
+                        if ((clients[i]['commercial_register_number'] as String?)?.isNotEmpty == true) tr('س.ت: ', 'CR: ') + (clients[i]['commercial_register_number'] as String),
                         if ((clients[i]['phone'] as String?)?.isNotEmpty == true) clients[i]['phone'] as String,
-                        if ((clients[i]['email'] as String?)?.isNotEmpty == true) clients[i]['email'] as String,
                       ].join(' • ')),
                       trailing: PopupMenuButton<String>(
                         enabled: canManage && members.isNotEmpty,
@@ -688,7 +783,7 @@ class _ClientsPanel extends StatelessWidget {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 180),
                           child: Text(
-                            tr('المسؤول: ', 'Owner: ') + (memberNames[clients[i]['responsible_membership_id']] ?? tr('غير محدد', 'Unassigned')),
+                            tr('المسؤولون: ', 'Assigned: ') + (((clients[i]['responsible_membership_ids'] as List?) ?? []).map((id) => memberNames[id] ?? '').where((v) => v.isNotEmpty).join('، ').ifEmpty(tr('غير محدد', 'Unassigned'))),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -845,89 +940,88 @@ class _TasksPanel extends StatelessWidget {
 }
 
 class _ClientDraft {
-  const _ClientDraft(this.name, this.type, this.taxId, this.phone, this.email, this.notes, this.responsibleMembershipId);
-  final String name;
-  final String type;
-  final String taxId;
-  final String phone;
-  final String email;
-  final String notes;
-  final String responsibleMembershipId;
+  const _ClientDraft({required this.name, required this.type, required this.taxId, required this.phone, required this.email, required this.notes, required this.legalForm, required this.investmentAuthority, required this.commercialRegister, required this.address, required this.activity, required this.responsibleMembershipIds});
+  final String name, type, taxId, phone, email, notes, legalForm, investmentAuthority, commercialRegister, address, activity;
+  final List<String> responsibleMembershipIds;
 }
 
 class _ClientDialog extends StatefulWidget {
-  const _ClientDialog({required this.locale, required this.members, required this.currentMembershipId});
+  const _ClientDialog({required this.locale, required this.members, required this.currentMembershipId, this.client});
   final String locale;
   final List<Map<String, dynamic>> members;
   final String currentMembershipId;
+  final Map<String, dynamic>? client;
   @override
   State<_ClientDialog> createState() => _ClientDialogState();
 }
 
 class _ClientDialogState extends State<_ClientDialog> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _tax = TextEditingController();
-  final _phone = TextEditingController();
-  final _email = TextEditingController();
-  final _notes = TextEditingController();
-  String _type = 'company';
-  late String _responsible = widget.currentMembershipId;
+  late final TextEditingController _name, _tax, _phone, _email, _notes, _commercialRegister, _address, _activity;
+  late String _type, _legalForm, _authority;
+  late final Set<String> _responsibles;
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
+  static const _forms = ['منشأة فردية', 'شركة تضامن', 'شركة توصية بسيطة', 'شركة شخص واحد', 'شركة ذات مسئولية محدودة', 'شركة مساهمة'];
+  static const _authorities = ['الإسكندرية', 'القاهرة', '6 أكتوبر'];
 
   @override
-  void dispose() {
-    _name.dispose(); _tax.dispose(); _phone.dispose(); _email.dispose(); _notes.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    final c = widget.client;
+    final address = c?['address'];
+    _name = TextEditingController(text: c?['display_name'] as String? ?? '');
+    _tax = TextEditingController();
+    _phone = TextEditingController(text: c?['phone'] as String? ?? '');
+    _email = TextEditingController(text: c?['email'] as String? ?? '');
+    _notes = TextEditingController(text: c?['notes'] as String? ?? '');
+    _commercialRegister = TextEditingController(text: c?['commercial_register_number'] as String? ?? '');
+    _address = TextEditingController(text: address is Map ? address['line1']?.toString() ?? '' : '');
+    _activity = TextEditingController(text: c?['business_activity'] as String? ?? '');
+    _type = c?['client_type'] as String? ?? 'company';
+    _legalForm = c?['legal_form'] as String? ?? '';
+    _authority = c?['investment_authority'] as String? ?? '';
+    _responsibles = Set<String>.from((c?['responsible_membership_ids'] as List?)?.cast<String>() ?? [widget.currentMembershipId]);
   }
 
   @override
+  void dispose() { _name.dispose(); _tax.dispose(); _phone.dispose(); _email.dispose(); _notes.dispose(); _commercialRegister.dispose(); _address.dispose(); _activity.dispose(); super.dispose(); }
+
+  @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('إضافة عميل جديد', 'Add client')),
-    content: SizedBox(
-      width: 440,
-      child: Form(
-        key: _form,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(controller: _name, decoration: InputDecoration(labelText: tr('اسم العميل', 'Client name')), validator: (v) => (v == null || v.trim().isEmpty) ? tr('هذا الحقل مطلوب', 'Required') : null),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _type,
-                decoration: InputDecoration(labelText: tr('نوع العميل', 'Client type')),
-                items: [DropdownMenuItem(value: 'company', child: Text(tr('شركة / منشأة', 'Company / entity'))), DropdownMenuItem(value: 'individual', child: Text(tr('فرد', 'Individual')))],
-                onChanged: (v) => setState(() => _type = v ?? 'company'),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(controller: _tax, decoration: InputDecoration(labelText: tr('رقم التسجيل الضريبي (اختياري)', 'Tax registration number (optional)'))),
-              const SizedBox(height: 10),
-              TextFormField(controller: _phone, decoration: InputDecoration(labelText: tr('الهاتف', 'Phone'))),
-              const SizedBox(height: 10),
-              TextFormField(controller: _email, decoration: InputDecoration(labelText: tr('البريد الإلكتروني', 'Email'))),
-              const SizedBox(height: 10),
-              TextFormField(controller: _notes, maxLines: 2, decoration: InputDecoration(labelText: tr('ملاحظات', 'Notes'))),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _responsible,
-                decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Responsible accountant')),
-                items: widget.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text(m['display_name'] as String))).toList(),
-                onChanged: (v) => setState(() => _responsible = v ?? widget.currentMembershipId),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
+    title: Text(tr(widget.client == null ? 'إضافة عميل جديد' : 'تعديل بيانات العميل', widget.client == null ? 'Add client' : 'Edit client')),
+    content: SizedBox(width: 560, child: Form(key: _form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextFormField(controller: _name, decoration: InputDecoration(labelText: tr('اسم العميل / المنشأة', 'Client / entity name')), validator: (v) => v == null || v.trim().isEmpty ? tr('هذا الحقل مطلوب', 'Required') : null),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: _type, decoration: InputDecoration(labelText: tr('صفة العميل', 'Client category')), items: [DropdownMenuItem(value: 'company', child: Text(tr('منشأة / شركة', 'Business entity'))), DropdownMenuItem(value: 'individual', child: Text(tr('فرد', 'Individual')))], onChanged: (v) => setState(() => _type = v ?? 'company')),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: _forms.contains(_legalForm) ? _legalForm : null, decoration: InputDecoration(labelText: tr('نوع الكيان القانوني', 'Legal entity type')), items: _forms.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _legalForm = v ?? '')),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: _authorities.contains(_authority) ? _authority : null, decoration: InputDecoration(labelText: tr('هيئة الاستثمار', 'Investment authority')), items: _authorities.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _authority = v ?? '')),
+      const SizedBox(height: 10),
+      TextFormField(controller: _commercialRegister, decoration: InputDecoration(labelText: tr('رقم السجل التجاري', 'Commercial registration number'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _tax, decoration: InputDecoration(labelText: tr('رقم التسجيل الضريبي (اختياري)', 'Tax registration number (optional)'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _address, decoration: InputDecoration(labelText: tr('العنوان', 'Address'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _activity, maxLines: 2, decoration: InputDecoration(labelText: tr('النشاط', 'Business activity'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _phone, decoration: InputDecoration(labelText: tr('الهاتف (اختياري)', 'Phone (optional)'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: tr('البريد الإلكتروني (اختياري)', 'Email (optional)'))),
+      const SizedBox(height: 10),
+      TextFormField(controller: _notes, maxLines: 2, decoration: InputDecoration(labelText: tr('ملاحظات', 'Notes'))),
+      const Divider(height: 24),
+      Align(alignment: AlignmentDirectional.centerStart, child: Text(tr('المسؤولون عن العميل (يمكن اختيار أكثر من شخص)', 'Responsible members (select multiple)'), style: const TextStyle(fontWeight: FontWeight.w800))),
+      for (final member in widget.members) CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _responsibles.contains(member['membership_id']), title: Text(member['display_name'] as String), onChanged: (v) => setState(() { final id = member['membership_id'] as String; if (v == true) { _responsibles.add(id); } else { _responsibles.remove(id); } })),
+    ])))),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
-      FilledButton(onPressed: () {
-        if (_form.currentState!.validate()) {
-          Navigator.pop(context, _ClientDraft(_name.text.trim(), _type, _tax.text, _phone.text, _email.text, _notes.text, _responsible));
-        }
-      }, child: Text(tr('حفظ', 'Save'))),
+      FilledButton(onPressed: () { if (!_form.currentState!.validate()) return; Navigator.pop(context, _ClientDraft(
+        name: _name.text.trim(), type: _type, taxId: _tax.text.trim(), phone: _phone.text.trim(), email: _email.text.trim(), notes: _notes.text.trim(),
+        legalForm: _legalForm, investmentAuthority: _authority, commercialRegister: _commercialRegister.text.trim(), address: _address.text.trim(), activity: _activity.text.trim(), responsibleMembershipIds: _responsibles.toList(),
+      )); }, child: Text(tr('حفظ', 'Save'))),
     ],
   );
 }
