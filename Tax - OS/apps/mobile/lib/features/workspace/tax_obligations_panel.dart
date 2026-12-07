@@ -68,14 +68,14 @@ class _TaxObligationsPanelState extends State<TaxObligationsPanel> {
     await _dataFuture;
   }
 
-  Future<void> _addAssignment(_ObligationData data) async {
+  Future<void> _addAssignment(_ObligationData data, {String? clientId, Set<String> selectedIds = const {}}) async {
     if (data.clients.isEmpty || data.catalogue.isEmpty) {
       _message(tr('أضف عميلًا أولًا أو راجع مكتبة الالتزامات.', 'Add a client first or review the obligation catalogue.'), error: true);
       return;
     }
     final draft = await showDialog<_AssignmentDraft>(
       context: context,
-      builder: (_) => _AssignmentDialog(locale: widget.locale, data: data),
+      builder: (_) => _AssignmentDialog(locale: widget.locale, data: data, initialClientId: clientId, initialSelectedIds: selectedIds),
     );
     if (draft == null) return;
     try {
@@ -137,105 +137,87 @@ class _TaxObligationsPanelState extends State<TaxObligationsPanel> {
   Widget build(BuildContext context) => FutureBuilder<_ObligationData>(
     future: _dataFuture,
     builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.hasError) {
-        return _frame(
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(tr('تعذر تحميل مكتبة الالتزامات.', 'Could not load the obligation catalogue.')),
-                  const SizedBox(height: 8),
-                  SelectableText(snapshot.error.toString()),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(onPressed: _refresh, icon: const Icon(Icons.refresh), label: Text(tr('إعادة المحاولة', 'Retry'))),
-                ],
-              ),
-            ),
-          ),
-        );
-      }
+      if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+      if (snapshot.hasError) return _frame(child: Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [Text(tr('تعذر تحميل الالتزامات.', 'Could not load obligations.')), const SizedBox(height: 8), SelectableText(snapshot.error.toString()), OutlinedButton.icon(onPressed: _refresh, icon: const Icon(Icons.refresh), label: Text(tr('إعادة المحاولة', 'Retry')))],
+      ))));
       final data = snapshot.data!;
-      final clients = {for (final c in data.clients) c['id'] as String: c['display_name'] as String};
       final catalogue = {for (final o in data.catalogue) o['id'] as String: o};
-      final rows = data.assignments.where((a) => clients.containsKey(a['client_id']) && catalogue.containsKey(a['obligation_id'])).toList();
+      final activeByClient = <String, List<Map<String, dynamic>>>{};
+      for (final a in data.assignments.where((a) => a['is_active'] == true && catalogue.containsKey(a['obligation_id']))) {
+        activeByClient.putIfAbsent(a['client_id'] as String, () => []).add(a);
+      }
+      final clients = [...data.clients]..sort((a, b) => (a['display_name'] as String).compareTo(b['display_name'] as String));
+      final clientsWith = activeByClient.values.where((v) => v.isNotEmpty).length;
+      final total = activeByClient.values.fold<int>(0, (n, v) => n + v.length);
       return _frame(
-        action: widget.canManage
-            ? FilledButton.icon(onPressed: () => _addAssignment(data), icon: const Icon(Icons.add), label: Text(tr('اختيار التزامات لعميل', 'Assign to client')))
-            : null,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _countChip(tr('العملاء', 'Clients'), data.clients.length),
-                _countChip(tr('الالتزامات بالمكتبة', 'Catalogue items'), data.catalogue.length),
-                _countChip(tr('التزامات مفعّلة', 'Active assignments'), rows.length),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (data.catalogue.isEmpty)
-              Card(child: Padding(padding: const EdgeInsets.all(18), child: Text(tr('مكتبة الالتزامات فارغة. تحقق من تطبيق ترحيل قاعدة البيانات.', 'The catalogue is empty. Check that the database migration has been applied.'))))
-            else if (rows.isEmpty)
-              Card(child: Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(tr('لم يتم ربط التزامات بأي عميل بعد. اختر الالتزامات المنطبقة على كل عميل.', 'No obligations have been assigned yet. Select the obligations that apply to each client.'), textAlign: TextAlign.center))))
-            else
-              Card(
-                child: Column(
+        action: widget.canManage ? FilledButton.icon(onPressed: () => _addAssignment(data), icon: const Icon(Icons.add), label: Text(tr('إضافة التزامات', 'Assign obligations'))) : null,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            _countChip(tr('إجمالي الشركات', 'Total clients'), clients.length),
+            _countChip(tr('شركات لديها التزامات', 'Clients with obligations'), clientsWith),
+            _countChip(tr('الالتزامات المفعّلة', 'Active obligations'), total),
+          ]),
+          const SizedBox(height: 14),
+          if (clients.isEmpty) Card(child: Padding(padding: const EdgeInsets.all(22), child: Text(tr('لا يوجد عملاء. أضف عميلًا من سجل العملاء أولًا.', 'No clients. Add a client from the client registry first.'))))
+          else Card(child: Column(children: [
+            for (var i = 0; i < clients.length; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              Builder(builder: (context) {
+                final client = clients[i];
+                final id = client['id'] as String;
+                final rows = activeByClient[id] ?? [];
+                final has = rows.isNotEmpty;
+                final selectedIds = rows.map((r) => r['obligation_id'] as String).toSet();
+                return ExpansionTile(
+                  leading: CircleAvatar(
+                    backgroundColor: has ? const Color(0xFFE3F3E9) : const Color(0xFFF1F2F3),
+                    child: Icon(has ? Icons.receipt_long : Icons.business_outlined, color: has ? const Color(0xFF217346) : Colors.grey),
+                  ),
+                  title: Text(client['display_name'] as String, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(has ? rows.length.toString() + ' ' + tr('التزامات مفعّلة', 'active obligations') : tr('لا توجد التزامات مسجلة', 'No obligations assigned')),
                   children: [
-                    for (var i = 0; i < rows.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      Builder(builder: (context) {
-                        final row = rows[i];
-                        final obligation = catalogue[row['obligation_id']]!;
-                        final frequency = obligation['frequency'] as String;
-                        final name = ar ? obligation['name_ar'] as String : obligation['name_en'] as String;
-                        return ListTile(
-                          leading: CircleAvatar(child: Icon(_frequencyIcon(frequency))),
-                          title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text('${clients[row['client_id']]} • ${_frequencyLabel(frequency)} • ${row['effective_from']}'),
-                          trailing: widget.canManage
-                              ? IconButton(tooltip: tr('إلغاء التفعيل', 'Deactivate'), onPressed: () => _deactivate(row['id'] as String), icon: const Icon(Icons.link_off_outlined))
-                              : null,
-                        );
-                      }),
-                    ],
-                  ],
-                ),
-              ),
-            const SizedBox(height: 14),
-            Text(tr('المكتبة المرجعية', 'Reference catalogue'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            ..._frequencies.map((frequency) {
-              final items = data.catalogue.where((item) => item['frequency'] == frequency).toList();
-              if (items.isEmpty) return const SizedBox.shrink();
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ExpansionTile(
-                  title: Text(_frequencyLabel(frequency), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text('${items.length} ${tr('التزامات', 'obligations')}'),
-                  children: [
-                    for (final item in items)
-                      ListTile(
+                    if (rows.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(tr('لم يتم تحديد التزامات لهذه الشركة بعد.', 'No obligations have been selected for this client.')))
+                    else for (final row in rows) Builder(builder: (context) {
+                      final item = catalogue[row['obligation_id']]!;
+                      final frequency = item['frequency'] as String;
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(_frequencyIcon(frequency), size: 19),
                         title: Text(ar ? item['name_ar'] as String : item['name_en'] as String),
-                        subtitle: Text((ar ? item['description_ar'] : item['description_en']) as String? ?? ''),
+                        subtitle: Text(_frequencyLabel(frequency) + ' • ' + (row['effective_from'] as String)),
+                        trailing: widget.canManage ? IconButton(tooltip: tr('إلغاء الالتزام', 'Deactivate obligation'), onPressed: () => _deactivate(row['id'] as String), icon: const Icon(Icons.link_off_outlined)) : null,
+                      );
+                    }),
+                    if (widget.canManage) Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        onPressed: () => _addAssignment(data, clientId: id, selectedIds: selectedIds),
+                        icon: const Icon(Icons.tune),
+                        label: Text(tr('تعديل قائمة الالتزامات', 'Edit obligation list')),
                       ),
+                    ),
                   ],
-                ),
-              );
-            }),
-            const SizedBox(height: 8),
-            Text(
-              tr('ملاحظة: هذه مكتبة بداية وليست حصرًا قانونيًا كاملًا. يجب التحقق من انطباق كل التزام ودوريته وموعده على كل عميل قبل الاعتماد عليه.', 'Note: This is a starter catalogue, not a complete legal inventory. Verify each client’s applicability, frequency, and due date before relying on it.'),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-          ],
-        ),
+                );
+              }),
+            ],
+          ])),
+          const SizedBox(height: 18),
+          Text(tr('المكتبة المرجعية', 'Reference catalogue'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          ..._frequencies.map((frequency) {
+            final items = data.catalogue.where((item) => item['frequency'] == frequency).toList();
+            if (items.isEmpty) return const SizedBox.shrink();
+            return Card(margin: const EdgeInsets.only(bottom: 10), child: ExpansionTile(
+              title: Text(_frequencyLabel(frequency), style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(items.length.toString() + ' ' + tr('التزامات', 'obligations')),
+              children: [for (final item in items) ListTile(title: Text(ar ? item['name_ar'] as String : item['name_en'] as String), subtitle: Text((ar ? item['description_ar'] : item['description_en']) as String? ?? ''))],
+            ));
+          }),
+          const SizedBox(height: 8),
+          Text(tr('ملاحظة: المكتبة مرجعية أولية؛ راجع انطباق كل التزام ودوريته وموعده على كل عميل قبل الاعتماد عليه.', 'The catalogue is a starter reference. Verify applicability, frequency, and due dates for each client.'), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ]),
       );
     },
   );
@@ -300,17 +282,19 @@ class _AssignmentDraft {
 }
 
 class _AssignmentDialog extends StatefulWidget {
-  const _AssignmentDialog({required this.locale, required this.data});
+  const _AssignmentDialog({required this.locale, required this.data, this.initialClientId, this.initialSelectedIds = const {}});
   final String locale;
   final _ObligationData data;
+  final String? initialClientId;
+  final Set<String> initialSelectedIds;
 
   @override
   State<_AssignmentDialog> createState() => _AssignmentDialogState();
 }
 
 class _AssignmentDialogState extends State<_AssignmentDialog> {
-  late String _clientId = widget.data.clients.first['id'] as String;
-  late final Set<String> _selected = {};
+  late String _clientId = widget.initialClientId ?? (widget.data.clients.first['id'] as String);
+  late final Set<String> _selected = {...widget.initialSelectedIds};
   final _notes = TextEditingController();
   DateTime _effectiveFrom = DateTime.now();
   bool get ar => widget.locale == 'ar';
