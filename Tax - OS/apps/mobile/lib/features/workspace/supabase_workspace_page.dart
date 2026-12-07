@@ -8,6 +8,7 @@ import '../../core/config/app_environment.dart';
 import 'tax_obligations_panel.dart';
 import 'tax_filing_periods_panel.dart';
 import 'client_reports_panel.dart';
+import 'employee_performance_panel.dart';
 import 'client_documents_panel.dart';
 import 'office_dashboard_panel.dart';
 import 'office_calendar_panel.dart';
@@ -310,12 +311,42 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _filingPeriodFilterId = null;
                   }),
                 ),
-                ClientReportsPanel(
-                  key: ValueKey(_refreshNonce),
-                  locale: widget.locale,
-                  firmId: widget.firmId,
-                  clientsFuture: _clientsFuture,
-                  membersFuture: _membersFuture,
+                DefaultTabController(
+                  length: 2,
+                  child: Column(
+                    children: [
+                      Material(
+                        color: Theme.of(context).colorScheme.surface,
+                        child: TabBar(
+                          tabs: [
+                            Tab(text: tr('تقارير العملاء', 'Client reports')),
+                            Tab(text: tr('أداء الموظفين', 'Employee performance')),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            ClientReportsPanel(
+                              key: ValueKey('client-reports-$_refreshNonce'),
+                              locale: widget.locale,
+                              firmId: widget.firmId,
+                              clientsFuture: _clientsFuture,
+                              membersFuture: _membersFuture,
+                            ),
+                            EmployeePerformancePanel(
+                              key: ValueKey('employee-reports-$_refreshNonce'),
+                              locale: widget.locale,
+                              firmId: widget.firmId,
+                              membershipId: widget.membershipId,
+                              canManage: _canManage,
+                              membersFuture: _membersFuture,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 ClientDocumentsPanel(
                   key: ValueKey(_refreshNonce),
