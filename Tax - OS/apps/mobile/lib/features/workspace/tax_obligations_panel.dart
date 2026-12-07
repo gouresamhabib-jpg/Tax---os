@@ -79,6 +79,19 @@ class _TaxObligationsPanelState extends State<TaxObligationsPanel> {
     );
     if (draft == null) return;
     try {
+      final current = await _db.from('client_tax_obligations')
+          .select('id, obligation_id')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', draft.clientId)
+          .eq('is_active', true);
+      for (final row in current) {
+        if (!draft.obligationIds.contains(row['obligation_id'])) {
+          await _db.from('client_tax_obligations').update({
+            'is_active': false,
+            'effective_to': DateTime.now().toIso8601String().substring(0, 10),
+          }).eq('firm_id', widget.firmId).eq('id', row['id']);
+        }
+      }
       for (final obligationId in draft.obligationIds) {
         final existing = await _db
             .from('client_tax_obligations')
