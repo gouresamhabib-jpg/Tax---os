@@ -338,7 +338,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     try {
       final user = Supabase.instance.client.auth.currentUser!;
       final row = await _db.from('clients').insert({
-        'firm_id': widget.firmId, 'client_type': draft.type, 'display_name': draft.name,
+        'firm_id': widget.firmId, 'client_type': draft.type, 'display_name': draft.name, 'legal_name': _emptyToNull(draft.legalName),
         'legal_form': _emptyToNull(draft.legalForm), 'investment_authority': _emptyToNull(draft.investmentAuthority),
         'commercial_register_number': _emptyToNull(draft.commercialRegister), 'business_activity': _emptyToNull(draft.activity),
         'address': {'line1': draft.address}, 'email': _emptyToNull(draft.email), 'phone': _emptyToNull(draft.phone),
@@ -1174,8 +1174,8 @@ class _TasksPanel extends StatelessWidget {
 }
 
 class _ClientDraft {
-  const _ClientDraft({required this.name, required this.type, required this.taxId, required this.phone, required this.email, required this.notes, required this.legalForm, required this.investmentAuthority, required this.commercialRegister, required this.address, required this.activity, required this.responsibleMembershipIds});
-  final String name, type, taxId, phone, email, notes, legalForm, investmentAuthority, commercialRegister, address, activity;
+  const _ClientDraft({required this.name, required this.legalName, required this.type, required this.taxId, required this.phone, required this.email, required this.notes, required this.legalForm, required this.investmentAuthority, required this.commercialRegister, required this.address, required this.activity, required this.responsibleMembershipIds});
+  final String name, legalName, type, taxId, phone, email, notes, legalForm, investmentAuthority, commercialRegister, address, activity;
   final List<String> responsibleMembershipIds;
 }
 
@@ -1191,7 +1191,7 @@ class _ClientDialog extends StatefulWidget {
 
 class _ClientDialogState extends State<_ClientDialog> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController _name, _tax, _phone, _email, _notes, _commercialRegister, _address, _activity;
+  late final TextEditingController _name, _legalName, _tax, _phone, _email, _notes, _commercialRegister, _address, _activity;
   late String _type, _legalForm, _authority;
   late final Set<String> _responsibles;
   bool get ar => widget.locale == 'ar';
@@ -1205,6 +1205,7 @@ class _ClientDialogState extends State<_ClientDialog> {
     final c = widget.client;
     final address = c?['address'];
     _name = TextEditingController(text: c?['display_name'] as String? ?? '');
+    _legalName = TextEditingController(text: c?['legal_name'] as String? ?? '');
     _tax = TextEditingController(text: c?['tax_registration_number'] as String? ?? '');
     _phone = TextEditingController(text: c?['phone'] as String? ?? '');
     _email = TextEditingController(text: c?['email'] as String? ?? '');
@@ -1219,13 +1220,15 @@ class _ClientDialogState extends State<_ClientDialog> {
   }
 
   @override
-  void dispose() { _name.dispose(); _tax.dispose(); _phone.dispose(); _email.dispose(); _notes.dispose(); _commercialRegister.dispose(); _address.dispose(); _activity.dispose(); super.dispose(); }
+  void dispose() { _name.dispose(); _legalName.dispose(); _tax.dispose(); _phone.dispose(); _email.dispose(); _notes.dispose(); _commercialRegister.dispose(); _address.dispose(); _activity.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(tr(widget.client == null ? 'إضافة عميل جديد' : 'تعديل بيانات العميل', widget.client == null ? 'Add client' : 'Edit client')),
     content: SizedBox(width: 560, child: Form(key: _form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextFormField(controller: _name, decoration: InputDecoration(labelText: tr('اسم العميل / المنشأة', 'Client / entity name')), validator: (v) => v == null || v.trim().isEmpty ? tr('هذا الحقل مطلوب', 'Required') : null),
+      const SizedBox(height: 10),
+      TextFormField(controller: _legalName, decoration: InputDecoration(labelText: tr('الاسم القانوني (إن وجد)', 'Registered legal name (optional)'))),
       const SizedBox(height: 10),
       DropdownButtonFormField<String>(initialValue: _type, decoration: InputDecoration(labelText: tr('صفة العميل', 'Client category')), items: [DropdownMenuItem(value: 'company', child: Text(tr('منشأة / شركة', 'Business entity'))), DropdownMenuItem(value: 'individual', child: Text(tr('فرد', 'Individual')))], onChanged: (v) => setState(() => _type = v ?? 'company')),
       const SizedBox(height: 10),
@@ -1253,7 +1256,7 @@ class _ClientDialogState extends State<_ClientDialog> {
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
       FilledButton(onPressed: () { if (!_form.currentState!.validate()) return; Navigator.pop(context, _ClientDraft(
-        name: _name.text.trim(), type: _type, taxId: _tax.text.trim(), phone: _phone.text.trim(), email: _email.text.trim(), notes: _notes.text.trim(),
+        name: _name.text.trim(), legalName: _legalName.text.trim(), type: _type, taxId: _tax.text.trim(), phone: _phone.text.trim(), email: _email.text.trim(), notes: _notes.text.trim(),
         legalForm: _legalForm, investmentAuthority: _authority, commercialRegister: _commercialRegister.text.trim(), address: _address.text.trim(), activity: _activity.text.trim(), responsibleMembershipIds: _responsibles.toList(),
       )); }, child: Text(tr('حفظ', 'Save'))),
     ],
