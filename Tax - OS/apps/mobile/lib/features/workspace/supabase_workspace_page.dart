@@ -127,7 +127,24 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('due_at');
-    return List<Map<String, dynamic>>.from(rows);
+    final tasks = List<Map<String, dynamic>>.from(rows);
+    if (tasks.isEmpty) return tasks;
+    final taskIds = tasks.map((task) => task['id'] as String).toList();
+    final eventRows = await _db
+        .from('work_item_review_events')
+        .select('id, work_item_id, action, comment, actor_membership_id, created_at')
+        .eq('firm_id', widget.firmId)
+        .inFilter('work_item_id', taskIds)
+        .order('created_at', ascending: false);
+    final eventsByTask = <String, List<Map<String, dynamic>>>{};
+    for (final event in eventRows) {
+      eventsByTask.putIfAbsent(event['work_item_id'] as String, () => [])
+          .add(Map<String, dynamic>.from(event));
+    }
+    return tasks.map((task) => {
+      ...task,
+      'review_events': eventsByTask[task['id']] ?? <Map<String, dynamic>>[],
+    }).toList();
   }
 
   Future<List<Map<String, dynamic>>> _loadMembers() async {
@@ -258,6 +275,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onAdd: _addTask,
                   onEdit: _editTask,
                   onStatusChanged: _changeTaskStatus,
+                  onReview: _reviewTask,
                   onOpenFiling: (periodId) => setState(() {
                     _filingPeriodFilterId = periodId;
                     _filingClientFilterId = null;
@@ -827,6 +845,75 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     }
   }
 
+  Future<void> _reviewTask(Map<String, dynamic> task) async {
+    final commentController = TextEditingController();
+    try {
+      final decision = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(tr('مراجعة المهمة', 'Review task')),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(task['title'] as String? ?? ''),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: commentController,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: InputDecoration(
+                    labelText: tr('ملاحظات المراجعة / سبب الإرجاع', 'Review notes / return reason'),
+                    hintText: tr('اكتب سبب الإرجاع عند عدم الاعتماد.', 'A reason is required when returning the task.'),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(tr('إلغاء', 'Cancel')),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(dialogContext, 'returned'),
+              icon: const Icon(Icons.undo),
+              label: Text(tr('إرجاع للتعديل', 'Return for changes')),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(dialogContext, 'approved'),
+              icon: const Icon(Icons.verified_outlined),
+              label: Text(tr('اعتماد', 'Approve')),
+            ),
+          ],
+        ),
+      );
+      if (decision == null) return;
+      final comment = commentController.text.trim();
+      if (decision == 'returned' && comment.isEmpty) {
+        if (mounted) _showMessage(tr('اكتب سبب الإرجاع قبل المتابعة.', 'Enter a return reason before continuing.'), isError: true);
+        return;
+      }
+      await _db.rpc('review_work_item', params: {
+        'p_work_item_id': task['id'],
+        'p_decision': decision,
+        'p_comment': comment.isEmpty ? null : comment,
+      });
+      if (!mounted) return;
+      _refresh();
+      _showMessage(decision == 'approved'
+          ? tr('تم اعتماد المهمة وإغلاقها.', 'Task approved and completed.')
+          : tr('تم إرجاع المهمة للموظف مع الملاحظات.', 'Task returned to the assignee with notes.'));
+    } on PostgrestException catch (error) {
+      if (mounted) _showMessage(error.message, isError: true);
+    } finally {
+      commentController.dispose();
+    }
+  }
+
   Widget _notificationIcon(int count) => Stack(
     clipBehavior: Clip.none,
     children: [
@@ -1097,6 +1184,7 @@ class _TasksPanel extends StatefulWidget {
     required this.onAdd,
     required this.onEdit,
     required this.onStatusChanged,
+    required this.onReview,
     required this.onOpenFiling,
   });
 
@@ -1110,6 +1198,7 @@ class _TasksPanel extends StatefulWidget {
   final VoidCallback onAdd;
   final ValueChanged<Map<String, dynamic>> onEdit;
   final Future<void> Function(String id, String status) onStatusChanged;
+  final ValueChanged<Map<String, dynamic>> onReview;
   final ValueChanged<String> onOpenFiling;
 
   @override
@@ -1294,6 +1383,13 @@ class _TasksPanelState extends State<_TasksPanel> {
                                         onPressed: task['tax_filing_period_id'] == null ? () => widget.onEdit(task) : null,
                                         icon: const Icon(Icons.edit_outlined),
                                       ),
+                                    if (task['status'] == 'ready_for_review' &&
+                                        (widget.canManage || task['reviewer_membership_id'] == widget.currentMembershipId))
+                                      IconButton(
+                                        tooltip: tr('مراجعة واعتماد المهمة', 'Review and approve task'),
+                                        onPressed: () => widget.onReview(task),
+                                        icon: const Icon(Icons.fact_check_outlined),
+                                      ),
                                     PopupMenuButton<String>(
                                       enabled: task['tax_filing_period_id'] == null &&
                                           (widget.canManage ||
@@ -1313,6 +1409,33 @@ class _TasksPanelState extends State<_TasksPanel> {
                                   ],
                                 ),
                               ),
+                              if ((task['review_events'] as List? ?? []).isNotEmpty)
+                                ExpansionTile(
+                                  dense: true,
+                                  tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                                  title: Text(tr('سجل المراجعة', 'Review history')),
+                                  children: [
+                                    for (final event in (task['review_events'] as List).cast<Map<String, dynamic>>())
+                                      ListTile(
+                                        dense: true,
+                                        leading: Icon(switch (event['action']) {
+                                          'approved' => Icons.verified_outlined,
+                                          'returned' => Icons.undo,
+                                          _ => Icons.send_outlined,
+                                        }),
+                                        title: Text(switch (event['action']) {
+                                          'approved' => tr('تم اعتماد المهمة', 'Task approved'),
+                                          'returned' => tr('تم إرجاع المهمة', 'Task returned'),
+                                          _ => tr('تم إرسال المهمة للمراجعة', 'Submitted for review'),
+                                        }),
+                                        subtitle: Text([
+                                          members[event['actor_membership_id']] ?? tr('عضو بالفريق', 'Team member'),
+                                          (event['created_at'] as String? ?? '').replaceFirst('T', ' ').split('.').first,
+                                          if ((event['comment'] as String? ?? '').trim().isNotEmpty) event['comment'] as String,
+                                        ].join(' • ')),
+                                      ),
+                                  ],
+                                ),
                             ],
                           ],
                         ),
