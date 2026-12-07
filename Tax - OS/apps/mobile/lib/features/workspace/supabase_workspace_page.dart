@@ -1085,7 +1085,7 @@ class _ClientsPanel extends StatelessWidget {
   );
 }
 
-class _TasksPanel extends StatelessWidget {
+class _TasksPanel extends StatefulWidget {
   const _TasksPanel({
     required this.locale,
     required this.tasksFuture,
@@ -1112,40 +1112,150 @@ class _TasksPanel extends StatelessWidget {
   final Future<void> Function(String id, String status) onStatusChanged;
   final ValueChanged<String> onOpenFiling;
 
-  bool get ar => locale == 'ar';
+  @override
+  State<_TasksPanel> createState() => _TasksPanelState();
+}
+
+class _TasksPanelState extends State<_TasksPanel> {
+  String _filter = 'all';
+
+  bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'todo': return tr('لم تبدأ', 'To do');
+      case 'in_progress': return tr('جاري التنفيذ', 'In progress');
+      case 'ready_for_review': return tr('جاهزة للمراجعة', 'Ready for review');
+      case 'blocked': return tr('متوقفة', 'Blocked');
+      case 'completed': return tr('مكتملة', 'Completed');
+      default: return status;
+    }
+  }
+
+  bool _matchesFilter(Map<String, dynamic> task, DateTime today) {
+    final status = task['status'] as String? ?? 'todo';
+    final dueAt = DateTime.tryParse(task['due_at'] as String? ?? '');
+    final dueDay = dueAt == null ? null : DateTime(dueAt.year, dueAt.month, dueAt.day);
+    final isOpen = status != 'completed';
+    switch (_filter) {
+      case 'overdue':
+        return isOpen && dueDay != null && dueDay.isBefore(today);
+      case 'soon':
+        return isOpen && dueDay != null &&
+            !dueDay.isBefore(today) &&
+            !dueDay.isAfter(today.add(const Duration(days: 7)));
+      case 'in_progress':
+        return status == 'in_progress';
+      case 'completed':
+        return status == 'completed';
+      default:
+        return true;
+    }
+  }
+
+  Widget _metric(String label, int value, IconData icon, Color color) {
+    return Expanded(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: color, size: 20),
+              const SizedBox(height: 8),
+              Text(value.toString(), style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+              Text(label, style: const TextStyle(fontSize: 11), maxLines: 2, overflow: TextOverflow.ellipsis),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => _PanelFrame(
     title: tr('مهام المكتب', 'Office tasks'),
-    subtitle: tr('تابع مهام كل عميل، المسؤول عن التنفيذ، والمراجع وموعد الانتهاء.', 'Track each client task, assignee, reviewer, and due date.'),
-    action: canManage ? FilledButton.icon(onPressed: onAdd, icon: const Icon(Icons.add), label: Text(tr('إضافة مهمة', 'Add task'))) : null,
+    subtitle: tr('تابع مهام كل موظف، المتأخر، المستحق قريبًا، وما ينتظر المراجعة.', 'Track each employee, overdue work, upcoming deadlines, and review items.'),
+    action: widget.canManage ? FilledButton.icon(onPressed: widget.onAdd, icon: const Icon(Icons.add), label: Text(tr('إضافة مهمة', 'Add task'))) : null,
     child: FutureBuilder<List<Map<String, dynamic>>>(
-      future: Future.wait([tasksFuture, clientsFuture, membersFuture]).then((values) => values[0]),
+      future: Future.wait([widget.tasksFuture, widget.clientsFuture, widget.membersFuture]).then((values) => values[0]),
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
         if (snapshot.hasError) return _ErrorText(error: snapshot.error.toString());
         final tasks = snapshot.data ?? [];
         return FutureBuilder<List<Map<String, dynamic>>>(
-          future: clientsFuture,
+          future: widget.clientsFuture,
           builder: (context, clientSnapshot) {
             if (clientSnapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
             final clients = {for (final c in clientSnapshot.data ?? []) c['id'] as String: c['display_name'] as String};
             return FutureBuilder<List<Map<String, dynamic>>>(
-              future: membersFuture,
+              future: widget.membersFuture,
               builder: (context, memberSnapshot) {
                 if (memberSnapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
                 final members = {for (final m in memberSnapshot.data ?? []) m['membership_id'] as String: m['display_name'] as String};
                 if (tasks.isEmpty) return _EmptyState(text: tr('لا توجد مهام مسجلة.', 'No tasks have been recorded.'));
+
+                final now = DateTime.now();
+                final today = DateTime(now.year, now.month, now.day);
+                final overdueCount = tasks.where((t) => _matchesFor(t, 'overdue', today)).length;
+                final soonCount = tasks.where((t) => _matchesFor(t, 'soon', today)).length;
+                final progressCount = tasks.where((t) => t['status'] == 'in_progress').length;
+                final completedCount = tasks.where((t) => t['status'] == 'completed').length;
+                final visibleTasks = tasks.where((t) => _matchesFilter(t, today)).toList();
+
                 final groupedTasks = <String, List<Map<String, dynamic>>>{};
-                for (final task in tasks) {
-                  final memberId = task['assignee_membership_id'] as String;
+                for (final task in visibleTasks) {
+                  final memberId = task['assignee_membership_id'] as String? ?? '';
                   groupedTasks.putIfAbsent(memberId, () => []).add(task);
                 }
                 final groups = groupedTasks.entries.toList()
                   ..sort((a, b) => (members[a.key] ?? '').compareTo(members[b.key] ?? ''));
+
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Row(
+                      children: [
+                        _metric(tr('متأخرة', 'Overdue'), overdueCount, Icons.warning_amber_rounded, Colors.red),
+                        _metric(tr('خلال 7 أيام', 'Due in 7 days'), soonCount, Icons.event_available_outlined, Colors.orange),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        _metric(tr('جاري التنفيذ', 'In progress'), progressCount, Icons.pending_actions_outlined, Colors.blue),
+                        _metric(tr('مكتملة', 'Completed'), completedCount, Icons.task_alt, Colors.green),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final item in [
+                            ('all', tr('كل المهام', 'All tasks')),
+                            ('overdue', tr('المتأخرة', 'Overdue')),
+                            ('soon', tr('المستحقة قريبًا', 'Due soon')),
+                            ('in_progress', tr('جاري التنفيذ', 'In progress')),
+                            ('completed', tr('المكتملة', 'Completed')),
+                          ])
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 8),
+                              child: ChoiceChip(
+                                label: Text(item.$2),
+                                selected: _filter == item.$1,
+                                onSelected: (_) => setState(() => _filter = item.$1),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (visibleTasks.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(child: Text(tr('لا توجد مهام ضمن هذا التصنيف.', 'No tasks match this filter.'))),
+                      ),
                     for (final group in groups)
                       Card(
                         margin: const EdgeInsets.only(bottom: 12),
@@ -1153,61 +1263,44 @@ class _TasksPanel extends StatelessWidget {
                           children: [
                             ListTile(
                               leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                              title: Text(
-                                members[group.key] ?? tr('عضو غير معروف', 'Unknown member'),
-                                style: const TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                              subtitle: Text(
-                                '${group.value.length} ${tr('مهمة', 'tasks')}',
-                              ),
+                              title: Text(members[group.key] ?? tr('عضو غير معروف', 'Unknown member'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                              subtitle: Text(group.value.length.toString() + ' ' + tr('مهمة', 'tasks')),
                             ),
                             for (final task in group.value) ...[
                               const Divider(height: 1),
                               ListTile(
                                 onTap: task['tax_filing_period_id'] != null
-                                    ? () => onOpenFiling(task['tax_filing_period_id'] as String)
+                                    ? () => widget.onOpenFiling(task['tax_filing_period_id'] as String)
                                     : null,
-                                title: Text(
-                                  task['title'] as String,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
+                                title: Text(task['title'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                                 subtitle: Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text([
                                     clients[task['client_id']] ?? '',
                                     if (task['reviewer_membership_id'] != null)
-                                      tr('المراجع: ', 'Reviewer: ') +
-                                          (members[task['reviewer_membership_id']] ?? ''),
+                                      tr('المراجع: ', 'Reviewer: ') + (members[task['reviewer_membership_id']] ?? ''),
                                     if (task['due_at'] != null)
-                                      tr('الاستحقاق: ', 'Due: ') +
-                                          (task['due_at'] as String).substring(0, 10),
-                                    if (task['tax_filing_period_id'] != null)
-                                      tr('مرتبطة بمتابعة إقرار', 'Linked to filing workflow'),
-                                    if (task['client_tax_obligation_id'] != null)
-                                      tr('تم إنشاؤها تلقائيًا من التزام العميل', 'Automatically created from client obligation'),
+                                      tr('الاستحقاق: ', 'Due: ') + (task['due_at'] as String).substring(0, 10),
+                                    if (task['tax_filing_period_id'] != null) tr('مرتبطة بمتابعة إقرار', 'Linked to filing workflow'),
+                                    if (task['client_tax_obligation_id'] != null) tr('تم إنشاؤها تلقائيًا من التزام العميل', 'Automatically created from client obligation'),
                                   ].where((s) => s.isNotEmpty).join(' • ')),
                                 ),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (canManage)
+                                    if (widget.canManage)
                                       IconButton(
                                         tooltip: tr('تعديل وإعادة إسناد', 'Edit and reassign'),
-                                        onPressed: task['tax_filing_period_id'] == null
-                                            ? () => onEdit(task)
-                                            : null,
+                                        onPressed: task['tax_filing_period_id'] == null ? () => widget.onEdit(task) : null,
                                         icon: const Icon(Icons.edit_outlined),
                                       ),
                                     PopupMenuButton<String>(
                                       enabled: task['tax_filing_period_id'] == null &&
-                                          (canManage ||
-                                              task['assignee_membership_id'] == currentMembershipId ||
-                                              task['reviewer_membership_id'] == currentMembershipId),
+                                          (widget.canManage ||
+                                              task['assignee_membership_id'] == widget.currentMembershipId ||
+                                              task['reviewer_membership_id'] == widget.currentMembershipId),
                                       tooltip: tr('تغيير الحالة', 'Change status'),
-                                      onSelected: (status) => onStatusChanged(
-                                        task['id'] as String,
-                                        status,
-                                      ),
+                                      onSelected: (status) => widget.onStatusChanged(task['id'] as String, status),
                                       itemBuilder: (_) => [
                                         PopupMenuItem(value: 'todo', child: Text(tr('لم تبدأ', 'To do'))),
                                         PopupMenuItem(value: 'in_progress', child: Text(tr('جاري التنفيذ', 'In progress'))),
@@ -1215,9 +1308,7 @@ class _TasksPanel extends StatelessWidget {
                                         PopupMenuItem(value: 'blocked', child: Text(tr('متوقفة', 'Blocked'))),
                                         PopupMenuItem(value: 'completed', child: Text(tr('مكتملة', 'Completed'))),
                                       ],
-                                      child: Chip(
-                                        label: Text(_statusLabel(task['status'] as String)),
-                                      ),
+                                      child: Chip(label: Text(_statusLabel(task['status'] as String))),
                                     ),
                                   ],
                                 ),
@@ -1236,104 +1327,15 @@ class _TasksPanel extends StatelessWidget {
     ),
   );
 
-  String _statusLabel(String status) => switch (status) {
-    'in_progress' => tr('جاري التنفيذ', 'In progress'),
-    'ready_for_review' => tr('جاهزة للمراجعة', 'Ready for review'),
-    'blocked' => tr('متوقفة', 'Blocked'),
-    'completed' => tr('مكتملة', 'Completed'),
-    'cancelled' => tr('ملغاة', 'Cancelled'),
-    _ => tr('لم تبدأ', 'To do'),
-  };
-}
-
-class _ClientDraft {
-  const _ClientDraft({required this.name, required this.legalName, required this.type, required this.taxId, required this.phone, required this.email, required this.notes, required this.legalForm, required this.investmentAuthority, required this.commercialRegister, required this.address, required this.activity, required this.responsibleMembershipIds});
-  final String name, legalName, type, taxId, phone, email, notes, legalForm, investmentAuthority, commercialRegister, address, activity;
-  final List<String> responsibleMembershipIds;
-}
-
-class _ClientDialog extends StatefulWidget {
-  const _ClientDialog({required this.locale, required this.members, required this.currentMembershipId, this.client});
-  final String locale;
-  final List<Map<String, dynamic>> members;
-  final String currentMembershipId;
-  final Map<String, dynamic>? client;
-  @override
-  State<_ClientDialog> createState() => _ClientDialogState();
-}
-
-class _ClientDialogState extends State<_ClientDialog> {
-  final _form = GlobalKey<FormState>();
-  late final TextEditingController _name, _legalName, _tax, _phone, _email, _notes, _commercialRegister, _address, _activity;
-  late String _type, _legalForm, _authority;
-  late final Set<String> _responsibles;
-  bool get ar => widget.locale == 'ar';
-  String tr(String a, String e) => ar ? a : e;
-  static const _forms = ['منشأة فردية', 'شركة تضامن', 'شركة توصية بسيطة', 'شركة شخص واحد', 'شركة ذات مسئولية محدودة', 'شركة مساهمة'];
-  static const _authorities = ['الإسكندرية', 'القاهرة', '6 أكتوبر'];
-
-  @override
-  void initState() {
-    super.initState();
-    final c = widget.client;
-    final address = c?['address'];
-    _name = TextEditingController(text: c?['display_name'] as String? ?? '');
-    _legalName = TextEditingController(text: c?['legal_name'] as String? ?? '');
-    _tax = TextEditingController(text: c?['tax_registration_number'] as String? ?? '');
-    _phone = TextEditingController(text: c?['phone'] as String? ?? '');
-    _email = TextEditingController(text: c?['email'] as String? ?? '');
-    _notes = TextEditingController(text: c?['notes'] as String? ?? '');
-    _commercialRegister = TextEditingController(text: c?['commercial_register_number'] as String? ?? '');
-    _address = TextEditingController(text: address is Map ? address['line1']?.toString() ?? '' : '');
-    _activity = TextEditingController(text: c?['business_activity'] as String? ?? '');
-    _type = c?['client_type'] as String? ?? 'company';
-    _legalForm = c?['legal_form'] as String? ?? '';
-    _authority = c?['investment_authority'] as String? ?? '';
-    _responsibles = Set<String>.from((c?['responsible_membership_ids'] as List?)?.cast<String>() ?? [widget.currentMembershipId]);
+  bool _matchesFor(Map<String, dynamic> task, String filter, DateTime today) {
+    final status = task['status'] as String? ?? 'todo';
+    final dueAt = DateTime.tryParse(task['due_at'] as String? ?? '');
+    final dueDay = dueAt == null ? null : DateTime(dueAt.year, dueAt.month, dueAt.day);
+    final isOpen = status != 'completed';
+    if (filter == 'overdue') return isOpen && dueDay != null && dueDay.isBefore(today);
+    if (filter == 'soon') return isOpen && dueDay != null && !dueDay.isBefore(today) && !dueDay.isAfter(today.add(const Duration(days: 7)));
+    return false;
   }
-
-  @override
-  void dispose() { _name.dispose(); _legalName.dispose(); _tax.dispose(); _phone.dispose(); _email.dispose(); _notes.dispose(); _commercialRegister.dispose(); _address.dispose(); _activity.dispose(); super.dispose(); }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr(widget.client == null ? 'إضافة عميل جديد' : 'تعديل بيانات العميل', widget.client == null ? 'Add client' : 'Edit client')),
-    content: SizedBox(width: 560, child: Form(key: _form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      TextFormField(controller: _name, decoration: InputDecoration(labelText: tr('اسم العميل / المنشأة', 'Client / entity name')), validator: (v) => v == null || v.trim().isEmpty ? tr('هذا الحقل مطلوب', 'Required') : null),
-      const SizedBox(height: 10),
-      TextFormField(controller: _legalName, decoration: InputDecoration(labelText: tr('الاسم القانوني (إن وجد)', 'Registered legal name (optional)'))),
-      const SizedBox(height: 10),
-      DropdownButtonFormField<String>(initialValue: _type, decoration: InputDecoration(labelText: tr('صفة العميل', 'Client category')), items: [DropdownMenuItem(value: 'company', child: Text(tr('منشأة / شركة', 'Business entity'))), DropdownMenuItem(value: 'individual', child: Text(tr('فرد', 'Individual')))], onChanged: (v) => setState(() => _type = v ?? 'company')),
-      const SizedBox(height: 10),
-      DropdownButtonFormField<String>(initialValue: _forms.contains(_legalForm) ? _legalForm : null, decoration: InputDecoration(labelText: tr('نوع الكيان القانوني', 'Legal entity type')), items: _forms.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _legalForm = v ?? '')),
-      const SizedBox(height: 10),
-      DropdownButtonFormField<String>(initialValue: _authorities.contains(_authority) ? _authority : null, decoration: InputDecoration(labelText: tr('هيئة الاستثمار', 'Investment authority')), items: _authorities.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _authority = v ?? '')),
-      const SizedBox(height: 10),
-      TextFormField(controller: _commercialRegister, decoration: InputDecoration(labelText: tr('رقم السجل التجاري', 'Commercial registration number'))),
-      const SizedBox(height: 10),
-      TextFormField(controller: _tax, decoration: InputDecoration(labelText: tr('رقم التسجيل الضريبي (اختياري)', 'Tax registration number (optional)'))),
-      const SizedBox(height: 10),
-      TextFormField(controller: _address, decoration: InputDecoration(labelText: tr('العنوان', 'Address'))),
-      const SizedBox(height: 10),
-      TextFormField(controller: _activity, maxLines: 2, decoration: InputDecoration(labelText: tr('النشاط', 'Business activity'))),
-      const SizedBox(height: 10),
-      TextFormField(controller: _phone, decoration: InputDecoration(labelText: tr('الهاتف (اختياري)', 'Phone (optional)'))),
-      const SizedBox(height: 10),
-      TextFormField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: tr('البريد الإلكتروني (اختياري)', 'Email (optional)'))),
-      const SizedBox(height: 10),
-      TextFormField(controller: _notes, maxLines: 2, decoration: InputDecoration(labelText: tr('ملاحظات', 'Notes'))),
-      const Divider(height: 24),
-      Align(alignment: AlignmentDirectional.centerStart, child: Text(tr('المسؤولون عن العميل (يمكن اختيار أكثر من شخص)', 'Responsible members (select multiple)'), style: const TextStyle(fontWeight: FontWeight.w800))),
-      for (final member in widget.members) CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _responsibles.contains(member['membership_id']), title: Text(member['display_name'] as String), onChanged: (v) => setState(() { final id = member['membership_id'] as String; if (v == true) { _responsibles.add(id); } else { _responsibles.remove(id); } })),
-    ])))),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
-      FilledButton(onPressed: () { if (!_form.currentState!.validate()) return; Navigator.pop(context, _ClientDraft(
-        name: _name.text.trim(), legalName: _legalName.text.trim(), type: _type, taxId: _tax.text.trim(), phone: _phone.text.trim(), email: _email.text.trim(), notes: _notes.text.trim(),
-        legalForm: _legalForm, investmentAuthority: _authority, commercialRegister: _commercialRegister.text.trim(), address: _address.text.trim(), activity: _activity.text.trim(), responsibleMembershipIds: _responsibles.toList(),
-      )); }, child: Text(tr('حفظ', 'Save'))),
-    ],
-  );
 }
 
 class _TaskDraft {
