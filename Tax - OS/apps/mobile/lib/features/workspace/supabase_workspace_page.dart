@@ -253,6 +253,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   clientsFuture: _clientsFuture,
                   membersFuture: _membersFuture,
                   canManage: _canManage,
+                  currentMembershipId: widget.membershipId,
                   onRefresh: _refresh,
                   onAdd: _addTask,
                   onEdit: _editTask,
@@ -1091,6 +1092,7 @@ class _TasksPanel extends StatelessWidget {
     required this.clientsFuture,
     required this.membersFuture,
     required this.canManage,
+    required this.currentMembershipId,
     required this.onRefresh,
     required this.onAdd,
     required this.onEdit,
@@ -1103,6 +1105,7 @@ class _TasksPanel extends StatelessWidget {
   final Future<List<Map<String, dynamic>>> clientsFuture;
   final Future<List<Map<String, dynamic>>> membersFuture;
   final bool canManage;
+  final String currentMembershipId;
   final VoidCallback onRefresh;
   final VoidCallback onAdd;
   final ValueChanged<Map<String, dynamic>> onEdit;
@@ -1196,7 +1199,10 @@ class _TasksPanel extends StatelessWidget {
                                         icon: const Icon(Icons.edit_outlined),
                                       ),
                                     PopupMenuButton<String>(
-                                      enabled: task['tax_filing_period_id'] == null,
+                                      enabled: task['tax_filing_period_id'] == null &&
+                                          (canManage ||
+                                              task['assignee_membership_id'] == currentMembershipId ||
+                                              task['reviewer_membership_id'] == currentMembershipId),
                                       tooltip: tr('تغيير الحالة', 'Change status'),
                                       onSelected: (status) => onStatusChanged(
                                         task['id'] as String,
