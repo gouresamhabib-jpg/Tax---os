@@ -98,6 +98,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('display_name');
+    final identifiers = await _db.from('client_identifiers')
+        .select('client_id, identifier_value')
+        .eq('firm_id', widget.firmId)
+        .eq('identifier_type', 'tax_registration')
+        .isFilter('archived_at', null);
+    final taxByClient = {for (final row in identifiers) row['client_id'] as String: row['identifier_value'] as String};
     final assignments = await _db.from('client_assignments')
         .select('client_id, member_id, assignment_role')
         .eq('firm_id', widget.firmId)
@@ -110,7 +116,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       final assigned = grouped[client['id']] ?? [];
       final primaryMembers = assigned.where((a) => a['assignment_role'] == 'primary').map((a) => a['member_id'] as String).toList();
       final primary = primaryMembers.isEmpty ? null : primaryMembers.first;
-      return {...client, 'responsible_membership_id': primary, 'responsible_membership_ids': assigned.map((a) => a['member_id'] as String).toList()};
+      return {...client, 'tax_registration_number': taxByClient[client['id']], 'responsible_membership_id': primary, 'responsible_membership_ids': assigned.map((a) => a['member_id'] as String).toList()};
     }).toList();
   }
 
@@ -345,6 +351,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           'label': 'Tax registration number',
         });
       }
+      await _saveTaxRegistrationNumber(row['id'] as String, draft.taxId);
       await _saveClientAssignments(row['id'] as String, draft.responsibleMembershipIds);
       if (!mounted) return;
       _refresh();
@@ -353,6 +360,32 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       if (mounted) _showMessage(error.message, isError: true);
     } catch (error) {
       if (mounted) _showMessage(error.toString(), isError: true);
+    }
+  }
+
+  Future<void> _saveTaxRegistrationNumber(String clientId, String value) async {
+    final existing = await _db.from('client_identifiers')
+        .select('id')
+        .eq('firm_id', widget.firmId)
+        .eq('client_id', clientId)
+        .eq('identifier_type', 'tax_registration')
+        .isFilter('archived_at', null);
+    final normalized = value.trim().replaceAll(RegExp(r'\\s+'), '');
+    if (normalized.isEmpty) {
+      for (final row in existing) {
+        await _db.from('client_identifiers').update({'archived_at': DateTime.now().toUtc().toIso8601String()}).eq('id', row['id']);
+      }
+      return;
+    }
+    if (existing.isEmpty) {
+      await _db.from('client_identifiers').insert({
+        'firm_id': widget.firmId, 'client_id': clientId, 'identifier_type': 'tax_registration',
+        'identifier_value': value.trim(), 'normalized_value': normalized, 'label': 'Tax registration number',
+      });
+    } else {
+      await _db.from('client_identifiers').update({
+        'identifier_value': value.trim(), 'normalized_value': normalized,
+      }).eq('id', existing.first['id']);
     }
   }
 
@@ -391,6 +424,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
         'address': {'line1': draft.address}, 'email': _emptyToNull(draft.email), 'phone': _emptyToNull(draft.phone),
         'notes': _emptyToNull(draft.notes), 'updated_at': DateTime.now().toUtc().toIso8601String(),
       }).eq('firm_id', widget.firmId).eq('id', client['id']);
+      await _saveTaxRegistrationNumber(client['id'] as String, draft.taxId);
       await _saveClientAssignments(client['id'] as String, draft.responsibleMembershipIds);
       if (!mounted) return;
       _refresh();
@@ -972,7 +1006,7 @@ class _ClientDialogState extends State<_ClientDialog> {
     final c = widget.client;
     final address = c?['address'];
     _name = TextEditingController(text: c?['display_name'] as String? ?? '');
-    _tax = TextEditingController();
+    _tax = TextEditingController(text: c?['tax_registration_number'] as String? ?? '');
     _phone = TextEditingController(text: c?['phone'] as String? ?? '');
     _email = TextEditingController(text: c?['email'] as String? ?? '');
     _notes = TextEditingController(text: c?['notes'] as String? ?? '');
@@ -994,11 +1028,11 @@ class _ClientDialogState extends State<_ClientDialog> {
     content: SizedBox(width: 560, child: Form(key: _form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextFormField(controller: _name, decoration: InputDecoration(labelText: tr('اسم العميل / المنشأة', 'Client / entity name')), validator: (v) => v == null || v.trim().isEmpty ? tr('هذا الحقل مطلوب', 'Required') : null),
       const SizedBox(height: 10),
-      DropdownButtonFormField<String>(value: _type, decoration: InputDecoration(labelText: tr('صفة العميل', 'Client category')), items: [DropdownMenuItem(value: 'company', child: Text(tr('منشأة / شركة', 'Business entity'))), DropdownMenuItem(value: 'individual', child: Text(tr('فرد', 'Individual')))], onChanged: (v) => setState(() => _type = v ?? 'company')),
+      DropdownButtonFormField<String>(initialValue: _type, decoration: InputDecoration(labelText: tr('صفة العميل', 'Client category')), items: [DropdownMenuItem(value: 'company', child: Text(tr('منشأة / شركة', 'Business entity'))), DropdownMenuItem(value: 'individual', child: Text(tr('فرد', 'Individual')))], onChanged: (v) => setState(() => _type = v ?? 'company')),
       const SizedBox(height: 10),
-      DropdownButtonFormField<String>(value: _forms.contains(_legalForm) ? _legalForm : null, decoration: InputDecoration(labelText: tr('نوع الكيان القانوني', 'Legal entity type')), items: _forms.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _legalForm = v ?? '')),
+      DropdownButtonFormField<String>(initialValue: _forms.contains(_legalForm) ? _legalForm : null, decoration: InputDecoration(labelText: tr('نوع الكيان القانوني', 'Legal entity type')), items: _forms.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _legalForm = v ?? '')),
       const SizedBox(height: 10),
-      DropdownButtonFormField<String>(value: _authorities.contains(_authority) ? _authority : null, decoration: InputDecoration(labelText: tr('هيئة الاستثمار', 'Investment authority')), items: _authorities.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _authority = v ?? '')),
+      DropdownButtonFormField<String>(initialValue: _authorities.contains(_authority) ? _authority : null, decoration: InputDecoration(labelText: tr('هيئة الاستثمار', 'Investment authority')), items: _authorities.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _authority = v ?? '')),
       const SizedBox(height: 10),
       TextFormField(controller: _commercialRegister, decoration: InputDecoration(labelText: tr('رقم السجل التجاري', 'Commercial registration number'))),
       const SizedBox(height: 10),
