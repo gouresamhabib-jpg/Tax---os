@@ -413,24 +413,51 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     if (!mounted) return;
     final draft = await showDialog<_ClientDraft>(
       context: context,
-      builder: (_) => _ClientDialog(locale: widget.locale, members: members, currentMembershipId: widget.membershipId, client: client),
+      builder: (_) => _ClientDialog(
+        locale: widget.locale,
+        members: members,
+        currentMembershipId: widget.membershipId,
+        client: client,
+      ),
     );
     if (draft == null) return;
     try {
-      await _db.from('clients').update({
-        'client_type': draft.type, 'display_name': draft.name,
-        'legal_form': _emptyToNull(draft.legalForm), 'investment_authority': _emptyToNull(draft.investmentAuthority),
-        'commercial_register_number': _emptyToNull(draft.commercialRegister), 'business_activity': _emptyToNull(draft.activity),
-        'address': {'line1': draft.address}, 'email': _emptyToNull(draft.email), 'phone': _emptyToNull(draft.phone),
-        'notes': _emptyToNull(draft.notes), 'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('firm_id', widget.firmId).eq('id', client['id']);
-      await _saveTaxRegistrationNumber(client['id'] as String, draft.taxId);
-      await _saveClientAssignments(client['id'] as String, draft.responsibleMembershipIds);
+      final clientId = client['id'] as String;
+      final updated = await _db.from('clients').update({
+        'client_type': draft.type,
+        'display_name': draft.name,
+        'legal_form': _emptyToNull(draft.legalForm),
+        'investment_authority': _emptyToNull(draft.investmentAuthority),
+        'commercial_register_number': _emptyToNull(draft.commercialRegister),
+        'business_activity': _emptyToNull(draft.activity),
+        'address': {'line1': draft.address},
+        'email': _emptyToNull(draft.email),
+        'phone': _emptyToNull(draft.phone),
+        'notes': _emptyToNull(draft.notes),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('firm_id', widget.firmId)
+        .eq('id', clientId)
+        .select('id, display_name, updated_at')
+        .maybeSingle();
+
+      if (updated == null) {
+        throw Exception(tr(
+          'لم يتم تحديث أي سجل. تحقق من صلاحية تعديل العميل وأنه تابع لمكتبك.',
+          'No client row was updated. Check your permission and that this client belongs to your office.',
+        ));
+      }
+
+      await _saveTaxRegistrationNumber(clientId, draft.taxId);
+      await _saveClientAssignments(clientId, draft.responsibleMembershipIds);
+
       if (!mounted) return;
       _refresh();
-      _showMessage(tr('تم تحديث بيانات العميل والمسؤولين.', 'Client details and responsible members updated.'));
+      _showMessage(tr('تم حفظ بيانات العميل والمسؤولين بنجاح.', 'Client details and responsible members saved successfully.'));
     } on PostgrestException catch (error) {
-      if (mounted) _showMessage(error.message, isError: true);
+      if (mounted) _showMessage(
+        '${error.message} (code: ${error.code ?? 'unknown'})',
+        isError: true,
+      );
     } catch (error) {
       if (mounted) _showMessage(error.toString(), isError: true);
     }
@@ -438,51 +465,221 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
 
   Future<void> _openClientDetails(Map<String, dynamic> client) async {
     try {
+      final clientId = client['id'] as String;
+      final freshRows = await _db.from('clients')
+          .select('id, client_type, display_name, legal_name, legal_form, investment_authority, commercial_register_number, business_activity, address, email, phone, notes, created_at, updated_at')
+          .eq('firm_id', widget.firmId)
+          .eq('id', clientId)
+          .limit(1);
+      if (freshRows.isEmpty) {
+        throw Exception(tr('تعذر العثور على بيانات العميل.', 'Client record could not be found.'));
+      }
+      final details = Map<String, dynamic>.from(freshRows.first);
+
+      final taxRows = await _db.from('client_identifiers')
+          .select('identifier_value')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .eq('identifier_type', 'tax_registration')
+          .isFilter('archived_at', null)
+          .limit(1);
+      details['tax_registration_number'] = taxRows.isEmpty ? null : taxRows.first['identifier_value'];
+
       final docs = await _db.from('client_documents')
-          .select('id, title, original_file_name, storage_path, category')
-          .eq('firm_id', widget.firmId).eq('client_id', client['id'])
-          .isFilter('archived_at', null).order('created_at', ascending: false);
-      if (!mounted) return;
+          .select('id, title, original_file_name, storage_path, category, created_at')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .isFilter('archived_at', null)
+          .order('created_at', ascending: false);
+
+      final tasks = await _db.from('work_items')
+          .select('id, title, status, due_at, assignee_membership_id, priority')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .isFilter('archived_at', null)
+          .order('due_at');
+
+      final obligations = await _db.from('client_tax_obligations')
+          .select('obligation_id, effective_from, notes')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .eq('is_active', true);
+      final catalogue = await _db.from('tax_obligation_catalog')
+          .select('id, name_ar, name_en, frequency')
+          .eq('is_active', true);
+      final obligationNames = {
+        for (final item in catalogue)
+          item['id'] as String: _isArabic ? item['name_ar'] as String : item['name_en'] as String,
+      };
+
       final members = await _membersFuture;
-      final names = {for (final m in members) m['membership_id'] as String: m['display_name'] as String};
-      await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
-        title: Text(client['display_name'] as String),
-        content: SizedBox(width: 620, child: SingleChildScrollView(child: Column(
-          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _detailLine(tr('الشكل القانوني', 'Legal form'), client['legal_form'] as String? ?? ''),
-            _detailLine(tr('هيئة الاستثمار', 'Investment authority'), client['investment_authority'] as String? ?? ''),
-            _detailLine(tr('رقم السجل التجاري', 'Commercial register'), client['commercial_register_number'] as String? ?? ''),
-            _detailLine(tr('النشاط', 'Activity'), client['business_activity'] as String? ?? ''),
-            _detailLine(tr('العنوان', 'Address'), (client['address'] as Map?)?['line1']?.toString() ?? ''),
-            _detailLine(tr('الهاتف', 'Phone'), client['phone'] as String? ?? ''),
-            _detailLine(tr('البريد الإلكتروني', 'Email'), client['email'] as String? ?? ''),
-            _detailLine(tr('المسؤولون', 'Responsible members'), ((client['responsible_membership_ids'] as List?) ?? []).map((id) => names[id] ?? '').where((v) => v.isNotEmpty).join('، ')),
-            const Divider(height: 24),
-            Text(tr('مستندات العميل', 'Client documents'), style: const TextStyle(fontWeight: FontWeight.w800)),
-            if (docs.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(tr('لا توجد مستندات لهذا العميل.', 'No documents for this client yet.'))),
-            for (final doc in docs) ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.insert_drive_file_outlined),
-              title: Text(doc['original_file_name'] as String? ?? doc['title'] as String),
-              subtitle: Text(doc['title'] as String),
-              trailing: IconButton(icon: const Icon(Icons.open_in_new), tooltip: tr('فتح الملف', 'Open file'),
-                onPressed: doc['storage_path'] == null ? null : () async {
-                  try {
-                    final url = await Supabase.instance.client.storage.from('taxos-client-documents').createSignedUrl(doc['storage_path'] as String, 60);
-                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                  } catch (error) { if (mounted) _showMessage(error.toString(), isError: true); }
-                }),
+      final names = {
+        for (final m in members)
+          m['membership_id'] as String: m['display_name'] as String,
+      };
+      final responsibleIds = (client['responsible_membership_ids'] as List?)?.cast<String>() ?? [];
+
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          insetPadding: const EdgeInsets.all(24),
+          child: SizedBox(
+            width: 1080,
+            height: MediaQuery.sizeOf(dialogContext).height * 0.86,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 18, 16, 12),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(radius: 24, child: Icon(Icons.business_outlined)),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(details['display_name'] as String, style: Theme.of(dialogContext).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                          Text(tr('ملف العميل الكامل', 'Complete client profile')),
+                        ],
+                      )),
+                      if (_canManage)
+                        FilledButton.icon(
+                          onPressed: () {
+                            Navigator.pop(dialogContext);
+                            _editClient({...client, ...details, 'responsible_membership_ids': responsibleIds});
+                          },
+                          icon: const Icon(Icons.edit_outlined),
+                          label: Text(tr('تعديل البيانات', 'Edit details')),
+                        ),
+                      IconButton(
+                        tooltip: tr('إغلاق', 'Close'),
+                        onPressed: () => Navigator.pop(dialogContext),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _profileSection(tr('البيانات الأساسية والقانونية', 'General and legal information'), [
+                          _detailLine(tr('اسم العميل', 'Client name'), details['display_name']?.toString() ?? ''),
+                          _detailLine(tr('الاسم القانوني', 'Legal name'), details['legal_name']?.toString() ?? ''),
+                          _detailLine(tr('نوع العميل', 'Client type'), details['client_type']?.toString() == 'individual' ? tr('فرد', 'Individual') : tr('منشأة / شركة', 'Business entity')),
+                          _detailLine(tr('الشكل القانوني', 'Legal form'), details['legal_form']?.toString() ?? ''),
+                          _detailLine(tr('هيئة الاستثمار', 'Investment authority'), details['investment_authority']?.toString() ?? ''),
+                          _detailLine(tr('رقم السجل التجاري', 'Commercial register'), details['commercial_register_number']?.toString() ?? ''),
+                          _detailLine(tr('رقم التسجيل الضريبي', 'Tax registration number'), details['tax_registration_number']?.toString() ?? ''),
+                          _detailLine(tr('النشاط', 'Business activity'), details['business_activity']?.toString() ?? ''),
+                          _detailLine(tr('العنوان', 'Address'), (details['address'] as Map?)?['line1']?.toString() ?? ''),
+                          _detailLine(tr('الهاتف', 'Phone'), details['phone']?.toString() ?? ''),
+                          _detailLine(tr('البريد الإلكتروني', 'Email'), details['email']?.toString() ?? ''),
+                          _detailLine(tr('ملاحظات', 'Notes'), details['notes']?.toString() ?? ''),
+                          _detailLine(tr('تاريخ إنشاء الملف', 'Created at'), details['created_at']?.toString() ?? ''),
+                          _detailLine(tr('آخر تحديث', 'Last updated'), details['updated_at']?.toString() ?? ''),
+                        ]),
+                        const SizedBox(height: 18),
+                        _profileSection(tr('المسؤولون عن العميل', 'Assigned team members'), [
+                          if (responsibleIds.isEmpty) Text(tr('لم يتم تعيين مسؤولين بعد.', 'No team members assigned yet.')),
+                          for (final id in responsibleIds)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.person_outline),
+                              title: Text(names[id] ?? tr('عضو غير معروف', 'Unknown member')),
+                              subtitle: Text(id == (client['responsible_membership_id'] as String?) ? tr('المسؤول الأساسي', 'Primary assignee') : tr('مسؤول مساعد', 'Supporting assignee')),
+                            ),
+                        ]),
+                        const SizedBox(height: 18),
+                        _profileSection(tr('الالتزامات الضريبية', 'Tax obligations'), [
+                          if (obligations.isEmpty) Text(tr('لا توجد التزامات ضريبية مرتبطة بهذا العميل.', 'No tax obligations linked to this client.')),
+                          for (final item in obligations)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.receipt_long_outlined),
+                              title: Text(obligationNames[item['obligation_id']] ?? tr('التزام غير معروف', 'Unknown obligation')),
+                              subtitle: Text(tr('ساري من: ', 'Effective from: ') + (item['effective_from']?.toString() ?? '') + ((item['notes'] as String?)?.isNotEmpty == true ? ' • ${item['notes']}' : '')),
+                            ),
+                        ]),
+                        const SizedBox(height: 18),
+                        _profileSection(tr('مهام العميل', 'Client tasks'), [
+                          if (tasks.isEmpty) Text(tr('لا توجد مهام مسجلة لهذا العميل.', 'No tasks recorded for this client.')),
+                          for (final task in tasks)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.task_alt_outlined),
+                              title: Text(task['title'] as String),
+                              subtitle: Text([
+                                tr('الحالة: ', 'Status: ') + (task['status']?.toString() ?? ''),
+                                if (task['due_at'] != null) tr('الاستحقاق: ', 'Due: ') + (task['due_at'] as String).substring(0, 10),
+                                if (task['assignee_membership_id'] != null) tr('المسؤول: ', 'Assignee: ') + (names[task['assignee_membership_id']] ?? ''),
+                              ].join(' • ')),
+                            ),
+                        ]),
+                        const SizedBox(height: 18),
+                        _profileSection(tr('مستندات العميل', 'Client documents'), [
+                          if (docs.isEmpty) Text(tr('لا توجد مستندات لهذا العميل.', 'No documents for this client yet.')),
+                          for (final doc in docs)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.insert_drive_file_outlined),
+                              title: Text(doc['original_file_name'] as String? ?? doc['title'] as String),
+                              subtitle: Text([
+                                doc['title'] as String,
+                                if (doc['category'] != null) doc['category'] as String,
+                              ].join(' • ')),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.open_in_new),
+                                tooltip: tr('فتح الملف', 'Open file'),
+                                onPressed: doc['storage_path'] == null ? null : () async {
+                                  try {
+                                    final url = await Supabase.instance.client.storage
+                                      .from('taxos-client-documents')
+                                      .createSignedUrl(doc['storage_path'] as String, 60);
+                                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                                  } catch (error) {
+                                    if (mounted) _showMessage(error.toString(), isError: true);
+                                  }
+                                },
+                              ),
+                            ),
+                        ]),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ))),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق', 'Close'))),
-          if (_canManage) FilledButton.icon(onPressed: () { Navigator.pop(dialogContext); _editClient(client); }, icon: const Icon(Icons.edit_outlined), label: Text(tr('تعديل بيانات العميل', 'Edit client'))),
-        ],
-      ));
-    } catch (error) { if (mounted) _showMessage(error.toString(), isError: true); }
+          ),
+        ),
+      );
+    } on PostgrestException catch (error) {
+      if (mounted) _showMessage('${error.message} (code: ${error.code ?? 'unknown'})', isError: true);
+    } catch (error) {
+      if (mounted) _showMessage(error.toString(), isError: true);
+    }
   }
+
+  Widget _profileSection(String title, List<Widget> children) => Card(
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          const Divider(),
+          ...children,
+        ],
+      ),
+    ),
+  );
 
   Widget _detailLine(String label, String value) {
     if (value.trim().isEmpty) return const SizedBox.shrink();
