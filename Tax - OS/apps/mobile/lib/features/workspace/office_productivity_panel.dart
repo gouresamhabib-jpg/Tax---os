@@ -56,9 +56,9 @@ class _OfficeProductivityPanelState extends State<OfficeProductivityPanel> {
       widget.clientsFuture,
       widget.membersFuture,
     ]);
-    var tasks = List<Map<String, dynamic>>.from(results[0] as List<Map<String, dynamic>>);
-    final clients = results[1] as List<Map<String, dynamic>>;
-    final members = results[2] as List<Map<String, dynamic>>;
+    var tasks = List<Map<String, dynamic>>.from(results[0]);
+    final clients = results[1];
+    final members = results[2];
     if (!widget.canManage) {
       tasks = tasks.where((t) => t['assignee_membership_id'] == widget.membershipId).toList();
     }
@@ -66,16 +66,16 @@ class _OfficeProductivityPanelState extends State<OfficeProductivityPanel> {
     final taskIds = tasks.map((t) => t['id'] as String).toList();
     final reviewEvents = taskIds.isEmpty
         ? <Map<String, dynamic>>[]
-        : List<Map<String, dynamic>>.from(await _db
+        : await _db
             .from('work_item_review_events')
             .select('work_item_id, action, created_at')
             .eq('firm_id', widget.firmId)
             .inFilter('work_item_id', taskIds)
             .gte('created_at', startIso)
-            .lt('created_at', endIso));
+            .lt('created_at', endIso);
 
     final periods = widget.canManage
-        ? List<Map<String, dynamic>>.from(await _db
+        ? await _db
             .from('tax_filing_periods')
             .select('id, client_id, status, due_date, period_start, period_end, filed_at, paid_at')
             .eq('firm_id', widget.firmId)
@@ -204,7 +204,6 @@ class _OfficeProductivityPanelState extends State<OfficeProductivityPanel> {
       final sortedWorkload = workload.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
       final sortedClients = clientLoad.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
       final filed = data.periods.where((p) => {'filed', 'paid', 'closed'}.contains(p['status'])).length;
-      final today = DateTime.now();
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Center(
