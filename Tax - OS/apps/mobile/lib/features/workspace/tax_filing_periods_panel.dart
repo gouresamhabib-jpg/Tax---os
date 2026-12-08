@@ -63,7 +63,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
         .eq('firm_id', widget.firmId);
     final periods = await _db
         .from('tax_filing_periods')
-        .select('id, client_id, client_tax_obligation_id, period_start, period_end, due_date, status, assignee_membership_id, reviewer_membership_id')
+        .select('id, client_id, client_tax_obligation_id, period_start, period_end, due_date, status, assignee_membership_id, reviewer_membership_id, notes')
         .eq('firm_id', widget.firmId)
         .order('due_date');
     final members = await _db.rpc(
@@ -130,6 +130,32 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       await _db.from('tax_filing_periods').update(update).eq('firm_id', widget.firmId).eq('id', id);
       await _refresh();
       widget.onRefreshWorkspace();
+    } on PostgrestException catch (e) {
+      _message(e.message, error: true);
+    }
+  }
+
+  Future<void> _editAssignment(Map<String, dynamic> period, _FilingData data) async {
+    final draft = await showDialog<_FilingAssignmentDraft>(
+      context: context,
+      builder: (_) => _FilingAssignmentDialog(
+        locale: widget.locale,
+        members: data.members,
+        period: period,
+      ),
+    );
+    if (draft == null) return;
+    try {
+      await _db.from('tax_filing_periods').update({
+        'assignee_membership_id': draft.assigneeId,
+        'reviewer_membership_id': draft.reviewerId,
+        'due_date': draft.dueDate,
+        'notes': draft.notes.trim().isEmpty ? null : draft.notes.trim(),
+        'updated_by_membership_id': widget.membershipId,
+      }).eq('firm_id', widget.firmId).eq('id', period['id']);
+      await _refresh();
+      widget.onRefreshWorkspace();
+      _message(tr('تم تحديث المسؤول والمراجع وموعد الاستحقاق.', 'Assignment, reviewer and due date updated.'));
     } on PostgrestException catch (e) {
       _message(e.message, error: true);
     }
@@ -270,6 +296,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
                           Wrap(spacing: 4, children: [
                             TextButton.icon(onPressed: widget.onOpenClients, icon: const Icon(Icons.business_outlined, size: 15), label: Text(tr('العميل', 'Client'))),
                             TextButton.icon(onPressed: linkedTask == null ? null : widget.onOpenTasks, icon: const Icon(Icons.task_alt, size: 15), label: Text(tr('المهمة', 'Task'))),
+                            if (widget.canManage)
+                              TextButton.icon(onPressed: () => _editAssignment(row, data), icon: const Icon(Icons.edit_outlined, size: 15), label: Text(tr('تعديل التكليف', 'Edit assignment'))),
                           ]),
                         ],
                       ),
@@ -319,6 +347,136 @@ class _FilingDraft {
   final String assigneeId;
   final String? reviewerId;
   final String notes;
+}
+
+
+class _FilingAssignmentDraft {
+  const _FilingAssignmentDraft({
+    required this.assigneeId,
+    required this.reviewerId,
+    required this.dueDate,
+    required this.notes,
+  });
+  final String assigneeId;
+  final String? reviewerId;
+  final String? dueDate;
+  final String notes;
+}
+
+class _FilingAssignmentDialog extends StatefulWidget {
+  const _FilingAssignmentDialog({
+    required this.locale,
+    required this.members,
+    required this.period,
+  });
+  final String locale;
+  final List<Map<String, dynamic>> members;
+  final Map<String, dynamic> period;
+
+  @override
+  State<_FilingAssignmentDialog> createState() => _FilingAssignmentDialogState();
+}
+
+class _FilingAssignmentDialogState extends State<_FilingAssignmentDialog> {
+  late String _assigneeId = widget.period['assignee_membership_id'] as String;
+  late String? _reviewerId = widget.period['reviewer_membership_id'] as String?;
+  late String? _dueDate = widget.period['due_date'] as String?;
+  late final TextEditingController _notes = TextEditingController(
+    text: widget.period['notes'] as String? ?? '',
+  );
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<DateTime?> _pickDate() => showDatePicker(
+    context: context,
+    initialDate: _dueDate == null ? DateTime.now() : DateTime.parse(_dueDate!),
+    firstDate: DateTime(2000),
+    lastDate: DateTime(2100),
+  );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('تعديل تكليف فترة الإقرار', 'Edit filing assignment')),
+    content: SizedBox(
+      width: 520,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: _assigneeId,
+              decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
+              items: widget.members.map((m) => DropdownMenuItem(
+                value: m['membership_id'] as String,
+                child: Text((m['display_name'] ?? m['email'] ?? '') as String),
+              )).toList(),
+              onChanged: (v) => setState(() {
+                if (v == null) return;
+                _assigneeId = v;
+                if (_reviewerId == _assigneeId) _reviewerId = null;
+              }),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              initialValue: _reviewerId,
+              decoration: InputDecoration(labelText: tr('المراجع', 'Reviewer')),
+              items: [
+                DropdownMenuItem<String?>(value: null, child: Text(tr('غير محدد', 'Unassigned'))),
+                ...widget.members.where((m) => m['membership_id'] != _assigneeId).map((m) => DropdownMenuItem<String?>(
+                  value: m['membership_id'] as String,
+                  child: Text((m['display_name'] ?? m['email'] ?? '') as String),
+                )),
+              ],
+              onChanged: (v) => setState(() => _reviewerId = v),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await _pickDate();
+                    if (picked != null) setState(() => _dueDate = picked.toIso8601String().substring(0, 10));
+                  },
+                  icon: const Icon(Icons.event),
+                  label: Text('${tr('موعد الاستحقاق', 'Due date')}: ${_dueDate ?? tr('غير محدد', 'Not set')}'),
+                )),
+                IconButton(
+                  tooltip: tr('مسح الموعد', 'Clear due date'),
+                  onPressed: _dueDate == null ? null : () => setState(() => _dueDate = null),
+                  icon: const Icon(Icons.clear),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notes,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(labelText: tr('ملاحظات', 'Notes')),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _FilingAssignmentDraft(
+          assigneeId: _assigneeId,
+          reviewerId: _reviewerId,
+          dueDate: _dueDate,
+          notes: _notes.text,
+        )),
+        child: Text(tr('حفظ التعديلات', 'Save changes')),
+      ),
+    ],
+  );
 }
 
 class _FilingDialog extends StatefulWidget {
