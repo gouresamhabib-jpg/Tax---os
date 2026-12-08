@@ -125,7 +125,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   Future<List<Map<String, dynamic>>> _loadTasks() async {
     final rows = await _db
         .from('work_items')
-        .select('id, title, client_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id, client_tax_obligation_id')
+        .select('id, title, client_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id, client_tax_obligation_id, created_at, completed_at')
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('due_at');
