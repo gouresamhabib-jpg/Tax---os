@@ -8,7 +8,6 @@ class ClientPortalCredentialsPanel extends StatefulWidget {
     required this.locale,
     required this.firmId,
     required this.clientId,
-    required this.membershipId,
     required this.canView,
     required this.canManage,
     super.key,
@@ -17,7 +16,6 @@ class ClientPortalCredentialsPanel extends StatefulWidget {
   final String locale;
   final String firmId;
   final String clientId;
-  final String membershipId;
   final bool canView;
   final bool canManage;
 
