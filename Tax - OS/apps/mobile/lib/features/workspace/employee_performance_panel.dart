@@ -45,45 +45,124 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
   Future<_PerformanceData> _load() async {
     final start = DateTime(_range.start.year, _range.start.month, _range.start.day);
     final end = DateTime(_range.end.year, _range.end.month, _range.end.day).add(const Duration(days: 1));
-    var query = _db
-        .from('work_items')
-        .select('id, title, status, assignee_membership_id, due_at, created_at, completed_at')
+    final startIso = start.toUtc().toIso8601String();
+    final endIso = end.toUtc().toIso8601String();
+
+    // Use the immutable assignment history, not the task's current assignee,
+    // to determine who received each task during the selected period.
+    final assignmentEvents = List<Map<String, dynamic>>.from(await _db
+        .from('work_item_assignment_events')
+        .select('work_item_id, event_type, new_assignee_membership_id, event_at')
         .eq('firm_id', widget.firmId)
-        .gte('created_at', start.toUtc().toIso8601String())
-        .lt('created_at', end.toUtc().toIso8601String())
-        .isFilter('archived_at', null);
-    if (!widget.canManage) query = query.eq('assignee_membership_id', widget.membershipId);
-    final tasks = List<Map<String, dynamic>>.from(await query.order('created_at', ascending: false));
-    final taskIds = tasks.map((t) => t['id'] as String).toList();
-    List<Map<String, dynamic>> events = [];
-    if (taskIds.isNotEmpty) {
-      events = List<Map<String, dynamic>>.from(await _db
-          .from('work_item_review_events')
-          .select('work_item_id, action, created_at')
-          .eq('firm_id', widget.firmId)
-          .inFilter('work_item_id', taskIds)
-          .eq('action', 'returned')
-          .gte('created_at', start.toUtc().toIso8601String())
-          .lt('created_at', end.toUtc().toIso8601String()));
-    }
+        .inFilter('event_type', ['created', 'assignee_changed', 'assignee_and_reviewer_changed'])
+        .gte('event_at', startIso)
+        .lt('event_at', endIso)
+        .not('new_assignee_membership_id', 'is', null)
+        .order('event_at'));
+
+    final taskIds = assignmentEvents
+        .map((e) => e['work_item_id'] as String)
+        .toSet()
+        .toList();
     final members = await widget.membersFuture;
     final names = <String, String>{
       for (final m in members)
         m['membership_id'] as String: (m['display_name'] ?? m['email'] ?? tr('عضو بالفريق', 'Team member')).toString(),
     };
-    final byMember = <String, List<Map<String, dynamic>>>{};
-    for (final task in tasks) {
-      final id = task['assignee_membership_id'] as String?;
-      if (id == null) continue;
-      byMember.putIfAbsent(id, () => []).add(task);
+
+    if (!widget.canManage) {
+      final ownEvents = assignmentEvents
+          .where((e) => e['new_assignee_membership_id'] == widget.membershipId)
+          .toList();
+      taskIds
+        ..clear()
+        ..addAll(ownEvents.map((e) => e['work_item_id'] as String).toSet());
     }
+
+    if (taskIds.isEmpty) {
+      return _PerformanceData(
+        names: names,
+        tasksByMember: const {},
+        returnedByMember: const {},
+      );
+    }
+
+    final tasks = List<Map<String, dynamic>>.from(await _db
+        .from('work_items')
+        .select('id, title, status, assignee_membership_id, due_at, created_at, completed_at')
+        .eq('firm_id', widget.firmId)
+        .inFilter('id', taskIds)
+        .isFilter('archived_at', null));
+    final taskById = {for (final task in tasks) task['id'] as String: task};
+
+    // Full assignment history lets us identify the responsible employee at
+    // the moment a review return happened or a task was completed.
+    final history = List<Map<String, dynamic>>.from(await _db
+        .from('work_item_assignment_events')
+        .select('work_item_id, new_assignee_membership_id, event_at')
+        .eq('firm_id', widget.firmId)
+        .inFilter('work_item_id', taskIds)
+        .order('event_at'));
+    final historyByTask = <String, List<Map<String, dynamic>>>{};
+    for (final event in history) {
+      historyByTask.putIfAbsent(event['work_item_id'] as String, () => []).add(event);
+    }
+
+    String? assigneeAt(String taskId, DateTime moment) {
+      String? assignee;
+      for (final event in historyByTask[taskId] ?? const <Map<String, dynamic>>[]) {
+        final at = DateTime.tryParse(event['event_at']?.toString() ?? '');
+        if (at == null || at.isAfter(moment)) break;
+        assignee = event['new_assignee_membership_id'] as String?;
+      }
+      return assignee;
+    }
+
+    final byMemberAndTask = <String, Map<String, Map<String, dynamic>>>{};
+    for (final event in assignmentEvents) {
+      final taskId = event['work_item_id'] as String;
+      final memberId = event['new_assignee_membership_id'] as String?;
+      final task = taskById[taskId];
+      if (memberId == null || task == null) continue;
+      if (!widget.canManage && memberId != widget.membershipId) continue;
+      final copy = Map<String, dynamic>.from(task)
+        ..['_current_for_member'] = task['assignee_membership_id'] == memberId;
+      final completedAt = DateTime.tryParse(task['completed_at']?.toString() ?? '');
+      copy['_completed_for_member'] = task['status'] == 'completed' &&
+          completedAt != null &&
+          !completedAt.isBefore(start.toUtc()) &&
+          completedAt.isBefore(end.toUtc()) &&
+          assigneeAt(taskId, completedAt) == memberId;
+      byMemberAndTask.putIfAbsent(memberId, () => {})[taskId] = copy;
+    }
+
+    final events = List<Map<String, dynamic>>.from(await _db
+        .from('work_item_review_events')
+        .select('work_item_id, action, created_at')
+        .eq('firm_id', widget.firmId)
+        .inFilter('work_item_id', taskIds)
+        .eq('action', 'returned')
+        .gte('created_at', startIso)
+        .lt('created_at', endIso));
     final returnedByMember = <String, int>{};
-    final taskAssignees = {for (final t in tasks) t['id'] as String: t['assignee_membership_id'] as String?};
     for (final event in events) {
-      final assignee = taskAssignees[event['work_item_id']];
-      if (assignee != null) returnedByMember.update(assignee, (v) => v + 1, ifAbsent: () => 1);
+      final taskId = event['work_item_id'] as String;
+      final at = DateTime.tryParse(event['created_at']?.toString() ?? '');
+      if (at == null) continue;
+      final memberId = assigneeAt(taskId, at);
+      if (memberId == null || (!widget.canManage && memberId != widget.membershipId)) continue;
+      returnedByMember.update(memberId, (value) => value + 1, ifAbsent: () => 1);
     }
-    return _PerformanceData(names: names, tasksByMember: byMember, returnedByMember: returnedByMember, range: _range);
+
+    final byMember = <String, List<Map<String, dynamic>>>{
+      for (final entry in byMemberAndTask.entries)
+        entry.key: entry.value.values.toList(),
+    };
+    return _PerformanceData(
+      names: names,
+      tasksByMember: byMember,
+      returnedByMember: returnedByMember,
+    );
   }
 
   void _reload() => setState(() => _future = _load());
@@ -112,12 +191,12 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
         [
           data.names[id] ?? tr('عضو بالفريق', 'Team member'),
           data.tasksByMember[id]!.length,
-          data.tasksByMember[id]!.where((t) => t['status'] == 'completed').length,
+          data.tasksByMember[id]!.where((t) => t['_completed_for_member'] == true).length,
           data.tasksByMember[id]!.where((t) {
             final due = DateTime.tryParse(t['due_at']?.toString() ?? '');
-            return due != null && due.isBefore(DateTime.now()) && !{'completed', 'cancelled'}.contains(t['status']);
+            return t['_current_for_member'] == true && due != null && due.isBefore(DateTime.now()) && !{'completed', 'cancelled'}.contains(t['status']);
           }).length,
-          data.tasksByMember[id]!.where((t) => t['status'] == 'ready_for_review').length,
+          data.tasksByMember[id]!.where((t) => t['_current_for_member'] == true && t['status'] == 'ready_for_review').length,
           data.returnedByMember[id] ?? 0,
           '${_rate(data.tasksByMember[id]!)}%',
         ],
@@ -152,7 +231,7 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('أداء الموظفين', 'Employee performance'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 5),
-              Text(tr('مؤشرات المهام حسب الموظف خلال فترة الإنشاء المحددة. المتأخرات محسوبة حتى اليوم.', 'Task metrics by assignee for tasks created in the selected period. Overdue counts are current as of today.')),
+              Text(tr('مؤشرات الأداء حسب سجل إسناد المهام خلال الفترة المحددة. المتأخرات والمراجعات تعكس المسؤول الحالي.', 'Task metrics based on assignment history during the selected period. Overdue and review counts reflect current ownership.')),
               const SizedBox(height: 16),
               Wrap(spacing: 12, runSpacing: 12, children: [
                 OutlinedButton.icon(onPressed: _chooseRange, icon: const Icon(Icons.date_range), label: Text('${_date(_range.start)} — ${_date(_range.end)}')),
@@ -182,12 +261,12 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
               else
                 ...visibleIds.map((id) {
                   final tasks = data.tasksByMember[id] ?? <Map<String, dynamic>>[];
-                  final completed = tasks.where((t) => t['status'] == 'completed').length;
+                  final completed = tasks.where((t) => t['_completed_for_member'] == true).length;
                   final overdue = tasks.where((t) {
                     final due = DateTime.tryParse(t['due_at']?.toString() ?? '');
                     return due != null && due.isBefore(DateTime.now()) && !{'completed', 'cancelled'}.contains(t['status']);
                   }).length;
-                  final review = tasks.where((t) => t['status'] == 'ready_for_review').length;
+                  final review = tasks.where((t) => t['_current_for_member'] == true && t['status'] == 'ready_for_review').length;
                   final returned = data.returnedByMember[id] ?? 0;
                   return Card(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -206,7 +285,7 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
                   );
                 }),
               const SizedBox(height: 8),
-              Text(tr('نسبة الإنجاز = المهام المكتملة ÷ إجمالي المهام المسندة خلال الفترة. مرات الإرجاع تُحسب من سجل المراجعة، وقد تتكرر للمهمة نفسها. المهام المرتبطة بإقرارات ضريبية تدخل ضمن التقرير إذا كانت ضمن الفترة.', 'Completion rate = completed tasks divided by all tasks assigned during the period. Returns are review-event counts and may include multiple returns for one task. Filing-linked tasks are included when created in the period.'), style: Theme.of(context).textTheme.bodySmall),
+              Text(tr('نسبة الإنجاز = المهام التي أُنجزت خلال الفترة وكان الموظف مسؤولًا عنها وقت الإنجاز ÷ المهام المسندة إليه خلال الفترة. مرات الإرجاع تُنسب للمسؤول وقت الإرجاع. المتأخرات والمراجعات تخص المسؤول الحالي.', 'Completion rate = tasks completed during the period while assigned to the employee divided by distinct tasks assigned during the period. Returns are attributed to the assignee at the time of return. Overdue and review counts reflect current ownership.'), style: Theme.of(context).textTheme.bodySmall),
             ]),
           ),
         ),
@@ -216,11 +295,14 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
 }
 
 class _PerformanceData {
-  const _PerformanceData({required this.names, required this.tasksByMember, required this.returnedByMember, required this.range});
+  const _PerformanceData({
+    required this.names,
+    required this.tasksByMember,
+    required this.returnedByMember,
+  });
   final Map<String, String> names;
   final Map<String, List<Map<String, dynamic>>> tasksByMember;
   final Map<String, int> returnedByMember;
-  final DateTimeRange range;
 }
 
 class _Metric extends StatelessWidget {
