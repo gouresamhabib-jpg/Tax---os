@@ -40,8 +40,10 @@ security definer
 set search_path = pg_catalog, taxos_prototype, private, vault, auth
 as $$
 declare
+  v_credential_id uuid;
   v_secret_id uuid;
   v_secret text;
+  v_membership_id uuid;
 begin
   if auth.uid() is null then
     raise exception 'Authentication required' using errcode = '42501';
@@ -54,7 +56,8 @@ begin
       using errcode = '42501';
   end if;
 
-  select credentials.vault_secret_id into v_secret_id
+  select credentials.id, credentials.vault_secret_id
+    into v_credential_id, v_secret_id
   from taxos_prototype.client_portal_credentials credentials
   where credentials.firm_id = p_firm_id
     and credentials.client_id = p_client_id;
@@ -66,6 +69,30 @@ begin
   where decrypted.id = v_secret_id;
 
   if v_secret is null then return '{}'::jsonb; end if;
+
+  select membership.id into v_membership_id
+  from taxos_prototype.firm_memberships membership
+  where membership.firm_id = p_firm_id
+    and membership.user_id = auth.uid()
+    and membership.status = 'active'
+  limit 1;
+
+  if v_membership_id is null then
+    raise exception 'Active firm membership required' using errcode = '42501';
+  end if;
+
+  insert into taxos_prototype.client_activity_events (
+    firm_id, client_id, event_type, title_ar, title_en,
+    description, actor_membership_id, entity_table, entity_id, metadata
+  ) values (
+    p_firm_id, p_client_id, 'portal_credentials_viewed',
+    'عرض بيانات دخول البوابات الإلكترونية',
+    'Electronic portal credentials viewed',
+    'تم عرض بيانات الدخول المشفرة للبوابات الإلكترونية.',
+    v_membership_id, 'client_portal_credentials', v_credential_id,
+    jsonb_build_object('portals', jsonb_build_array('e_invoice', 'old_tax_portal', 'new_tax_portal'))
+  );
+
   return v_secret::jsonb;
 end;
 $$;
