@@ -9,6 +9,7 @@ import 'tax_obligations_panel.dart';
 import 'tax_filing_periods_panel.dart';
 import 'client_reports_panel.dart';
 import 'employee_performance_panel.dart';
+import 'office_productivity_panel.dart';
 import 'client_documents_panel.dart';
 import 'office_dashboard_panel.dart';
 import 'office_calendar_panel.dart';
@@ -312,7 +313,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   }),
                 ),
                 DefaultTabController(
-                  length: 2,
+                  length: 3,
                   child: Column(
                     children: [
                       Material(
@@ -321,6 +322,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                           tabs: [
                             Tab(text: tr('تقارير العملاء', 'Client reports')),
                             Tab(text: tr('أداء الموظفين', 'Employee performance')),
+                            Tab(text: tr('إنتاجية المكتب', 'Office productivity')),
                           ],
                         ),
                       ),
@@ -340,6 +342,16 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                               firmId: widget.firmId,
                               membershipId: widget.membershipId,
                               canManage: _canManage,
+                              membersFuture: _membersFuture,
+                            ),
+                            OfficeProductivityPanel(
+                              key: ValueKey('office-productivity-$_refreshNonce'),
+                              locale: widget.locale,
+                              firmId: widget.firmId,
+                              membershipId: widget.membershipId,
+                              canManage: _canManage,
+                              tasksFuture: _tasksFuture,
+                              clientsFuture: _clientsFuture,
                               membersFuture: _membersFuture,
                             ),
                           ],
