@@ -11,6 +11,7 @@ import 'client_reports_panel.dart';
 import 'employee_performance_panel.dart';
 import 'office_productivity_panel.dart';
 import 'client_documents_panel.dart';
+import 'client_portal_credentials_panel.dart';
 import 'office_dashboard_panel.dart';
 import 'office_calendar_panel.dart';
 import '../team/team_management_panel.dart';
@@ -652,6 +653,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                           _detailLine(tr('تاريخ إنشاء الملف', 'Created at'), details['created_at']?.toString() ?? ''),
                           _detailLine(tr('آخر تحديث', 'Last updated'), details['updated_at']?.toString() ?? ''),
                         ]),
+                        const SizedBox(height: 18),
+                        ClientPortalCredentialsPanel(
+                          locale: widget.locale,
+                          firmId: widget.firmId,
+                          clientId: clientId,
+                          canManage: _canManage,
+                        ),
                         const SizedBox(height: 18),
                         _profileSection(tr('المسؤولون عن العميل', 'Assigned team members'), [
                           if (responsibleIds.isEmpty) Text(tr('لم يتم تعيين مسؤولين بعد.', 'No team members assigned yet.')),
