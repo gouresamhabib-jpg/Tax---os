@@ -1054,6 +1054,9 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     'task_due_today' => tr('مهمة مستحقة اليوم', 'Task due today'),
     'task_due_soon' => tr('مهمة مستحقة غدًا', 'Task due tomorrow'),
     'task_overdue' => tr('مهمة متأخرة', 'Overdue task'),
+    'filing_due_today' => tr('إقرار مستحق اليوم', 'Filing due today'),
+    'filing_due_soon' => tr('إقرار يستحق غدًا', 'Filing due tomorrow'),
+    'filing_overdue' => tr('إقرار متأخر', 'Overdue filing'),
     _ => tr('إشعار جديد', 'New notification'),
   };
 
@@ -1096,6 +1099,9 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                         'task_due_today' => Icons.today_outlined,
                         'task_due_soon' => Icons.schedule_outlined,
                         'task_overdue' => Icons.warning_amber_rounded,
+                        'filing_due_today' => Icons.receipt_long_outlined,
+                        'filing_due_soon' => Icons.event_outlined,
+                        'filing_overdue' => Icons.warning_amber_rounded,
                         _ => Icons.assignment_outlined,
                       };
                       return ListTile(
@@ -1130,7 +1136,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             }
                             if (!mounted) return;
                             Navigator.of(dialogContext).pop();
-                            setState(() => _selectedIndex = 2);
+                            final isFilingNotification = notificationType.startsWith('filing_');
+                            setState(() => _selectedIndex = isFilingNotification ? 5 : 2);
                             _refresh();
                           } on PostgrestException catch (error) {
                             if (mounted) _showMessage(error.message, isError: true);
