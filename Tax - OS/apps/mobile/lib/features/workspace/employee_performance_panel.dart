@@ -190,15 +190,15 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
       for (final id in memberIds)
         [
           data.names[id] ?? tr('عضو بالفريق', 'Team member'),
-          data.tasksByMember[id]!.length,
-          data.tasksByMember[id]!.where((t) => t['_completed_for_member'] == true).length,
+          (data.tasksByMember[id] ?? const <Map<String, dynamic>>[]).length,
+          (data.tasksByMember[id] ?? const <Map<String, dynamic>>[]).where((t) => t['_completed_for_member'] == true).length,
           data.tasksByMember[id]!.where((t) {
             final due = DateTime.tryParse(t['due_at']?.toString() ?? '');
             return t['_current_for_member'] == true && due != null && due.isBefore(DateTime.now()) && !{'completed', 'cancelled'}.contains(t['status']);
           }).length,
           data.tasksByMember[id]!.where((t) => t['_current_for_member'] == true && t['status'] == 'ready_for_review').length,
           data.returnedByMember[id] ?? 0,
-          '${_rate(data.tasksByMember[id]!)}%',
+          '${_rate(data.tasksByMember[id] ?? const <Map<String, dynamic>>[])}%',
         ],
     ];
     final csv = rows.map((r) => r.map((v) => '"${(v ?? '').toString().replaceAll('"', '""')}"').join(',')).join('\r\n');
@@ -220,7 +220,7 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
       if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
       if (snapshot.hasError) return Center(child: SelectableText(snapshot.error.toString()));
       final data = snapshot.data!;
-      final ids = (widget.canManage ? data.tasksByMember.keys.toList() : [widget.membershipId])
+      final ids = (widget.canManage ? data.names.keys.toList() : [widget.membershipId])
         ..sort((a, b) => (data.names[a] ?? '').compareTo(data.names[b] ?? ''));
       final visibleIds = _memberId.isEmpty ? ids : ids.where((id) => id == _memberId).toList();
       return SingleChildScrollView(
