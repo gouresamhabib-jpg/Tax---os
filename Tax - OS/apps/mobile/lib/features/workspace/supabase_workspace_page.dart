@@ -341,8 +341,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                               key: ValueKey('employee-reports-$_refreshNonce'),
                               locale: widget.locale,
                               firmId: widget.firmId,
-                              membershipId: widget.membershipId,
-                              canManage: _canManage,
+                                  canManage: _canManage,
                               membersFuture: _membersFuture,
                             ),
                             OfficeProductivityPanel(
