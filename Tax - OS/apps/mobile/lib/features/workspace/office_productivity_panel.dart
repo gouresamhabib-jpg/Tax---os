@@ -74,13 +74,14 @@ class _OfficeProductivityPanelState extends State<OfficeProductivityPanel> {
             .gte('created_at', startIso)
             .lt('created_at', endIso));
 
-    final periodsQuery = _db
-        .from('tax_filing_periods')
-        .select('id, client_id, status, due_date, period_start, period_end, filed_at, paid_at')
-        .eq('firm_id', widget.firmId)
-        .lte('period_start', end.subtract(const Duration(days: 1)).toIso8601String().substring(0, 10))
-        .gte('period_end', start.toIso8601String().substring(0, 10));
-    final periods = List<Map<String, dynamic>>.from(await periodsQuery);
+    final periods = widget.canManage
+        ? List<Map<String, dynamic>>.from(await _db
+            .from('tax_filing_periods')
+            .select('id, client_id, status, due_date, period_start, period_end, filed_at, paid_at')
+            .eq('firm_id', widget.firmId)
+            .lte('period_start', end.subtract(const Duration(days: 1)).toIso8601String().substring(0, 10))
+            .gte('period_end', start.toIso8601String().substring(0, 10)))
+        : <Map<String, dynamic>>[];
 
     final names = <String, String>{
       for (final m in members)
