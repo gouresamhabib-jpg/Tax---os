@@ -8,6 +8,8 @@ class ClientPortalCredentialsPanel extends StatefulWidget {
     required this.locale,
     required this.firmId,
     required this.clientId,
+    required this.membershipId,
+    required this.canView,
     required this.canManage,
     super.key,
   });
@@ -15,6 +17,8 @@ class ClientPortalCredentialsPanel extends StatefulWidget {
   final String locale;
   final String firmId;
   final String clientId;
+  final String membershipId;
+  final bool canView;
   final bool canManage;
 
   @override
@@ -29,7 +33,7 @@ class _ClientPortalCredentialsPanelState
   bool get _ar => widget.locale == 'ar';
   String _tr(String ar, String en) => _ar ? ar : en;
 
-  Future<void> _manageCredentials() async {
+  Future<void> _openCredentials() async {
     setState(() => _loading = true);
     try {
       final db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
@@ -49,9 +53,10 @@ class _ClientPortalCredentialsPanelState
         builder: (_) => _PortalCredentialsDialog(
           locale: widget.locale,
           initial: initial,
+          readOnly: !widget.canManage,
         ),
       );
-      if (credentials == null) return;
+      if (credentials == null || !widget.canManage) return;
 
       await db.rpc(
         'save_client_portal_credentials',
@@ -85,7 +90,7 @@ class _ClientPortalCredentialsPanelState
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.canManage) return const SizedBox.shrink();
+    if (!widget.canView) return const SizedBox.shrink();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -108,7 +113,7 @@ class _ClientPortalCredentialsPanelState
                   ),
                 ),
                 OutlinedButton.icon(
-                  onPressed: _loading ? null : _manageCredentials,
+                  onPressed: _loading ? null : _openCredentials,
                   icon: _loading
                       ? const SizedBox(
                           width: 16,
@@ -116,15 +121,23 @@ class _ClientPortalCredentialsPanelState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.manage_accounts_outlined),
-                  label: Text(_tr('إدارة البيانات', 'Manage')),
+                  label: Text(
+                    widget.canManage
+                        ? _tr('إدارة البيانات', 'Manage')
+                        : _tr('عرض البيانات', 'View credentials'),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             Text(
               _tr(
-                'تُعرض كلمات المرور مخفية افتراضيًا، ولا يستطيع عرضها أو تعديلها إلا مالك المكتب أو المديرون.',
-                'Passwords are hidden by default. Only the firm owner and managers can view or update them.',
+                widget.canManage
+                    ? 'تُعرض كلمات المرور مخفية افتراضيًا. المالك والمديرون يمكنهم العرض والتعديل.'
+                    : 'يمكنك عرض بيانات دخول هذا العميل بصفتك مسؤولًا معيّنًا عليه. العرض فقط دون تعديل.',
+                widget.canManage
+                    ? 'Passwords are hidden by default. Owners and managers can view and edit them.'
+                    : 'You can view these credentials because you are assigned to this client. View-only access.',
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -139,10 +152,12 @@ class _PortalCredentialsDialog extends StatefulWidget {
   const _PortalCredentialsDialog({
     required this.locale,
     required this.initial,
+    required this.readOnly,
   });
 
   final String locale;
   final Map<String, dynamic> initial;
+  final bool readOnly;
 
   @override
   State<_PortalCredentialsDialog> createState() =>
@@ -198,6 +213,7 @@ class _PortalCredentialsDialogState extends State<_PortalCredentialsDialog> {
       child: TextField(
         controller: controller,
         obscureText: secret && !visible,
+        readOnly: widget.readOnly,
         keyboardType: keyboardType,
         autocorrect: false,
         enableSuggestions: !secret,
@@ -301,20 +317,21 @@ class _PortalCredentialsDialogState extends State<_PortalCredentialsDialog> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text(_tr('إلغاء', 'Cancel')),
+            child: Text(_tr('إغلاق', 'Close')),
           ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(context, {
-              'invoice_email': _invoiceEmail.text.trim(),
-              'invoice_password': _invoicePassword.text,
-              'old_username': _oldUsername.text.trim(),
-              'old_password': _oldPassword.text,
-              'new_username': _newUsername.text.trim(),
-              'new_password': _newPassword.text,
-            }),
-            icon: const Icon(Icons.lock_outline),
-            label: Text(_tr('حفظ مشفر', 'Save encrypted')),
-          ),
+          if (!widget.readOnly)
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(context, {
+                'invoice_email': _invoiceEmail.text.trim(),
+                'invoice_password': _invoicePassword.text,
+                'old_username': _oldUsername.text.trim(),
+                'old_password': _oldPassword.text,
+                'new_username': _newUsername.text.trim(),
+                'new_password': _newPassword.text,
+              }),
+              icon: const Icon(Icons.lock_outline),
+              label: Text(_tr('حفظ مشفر', 'Save encrypted')),
+            ),
         ],
       );
 }
