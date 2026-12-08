@@ -192,7 +192,7 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
           data.names[id] ?? tr('عضو بالفريق', 'Team member'),
           (data.tasksByMember[id] ?? const <Map<String, dynamic>>[]).length,
           (data.tasksByMember[id] ?? const <Map<String, dynamic>>[]).where((t) => t['_completed_for_member'] == true).length,
-          data.tasksByMember[id]!.where((t) {
+          (data.tasksByMember[id] ?? const <Map<String, dynamic>>[]).where((t) {
             final due = DateTime.tryParse(t['due_at']?.toString() ?? '');
             return t['_current_for_member'] == true && due != null && due.isBefore(DateTime.now()) && !{'completed', 'cancelled'}.contains(t['status']);
           }).length,
