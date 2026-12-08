@@ -657,7 +657,6 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                           locale: widget.locale,
                           firmId: widget.firmId,
                           clientId: clientId,
-                          membershipId: widget.membershipId,
                           canView: _canManage || responsibleIds.contains(widget.membershipId),
                           canManage: _canManage,
                         ),
