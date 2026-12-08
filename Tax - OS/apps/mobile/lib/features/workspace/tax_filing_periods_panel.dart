@@ -122,6 +122,98 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
     }
   }
 
+  Future<void> _createBulk(_FilingData data) async {
+    if (!widget.canManage) return;
+    final eligible = data.clientObligations.where((x) => x['is_active'] == true).toList();
+    if (eligible.isEmpty || data.members.isEmpty) {
+      _message(tr('لا توجد التزامات نشطة أو أعضاء بالمكتب.', 'No active client obligations or office members.'), error: true);
+      return;
+    }
+    final draft = await showDialog<_BulkFilingDraft>(
+      context: context,
+      builder: (_) => _BulkFilingDialog(
+        locale: widget.locale,
+        catalogue: data.catalogue,
+        clientObligations: eligible,
+        members: data.members,
+        currentMembershipId: widget.membershipId,
+      ),
+    );
+    if (draft == null) return;
+    final links = eligible.where((x) => x['obligation_id'] == draft.obligationId).toList();
+    if (links.isEmpty) {
+      _message(tr('لا يوجد عملاء مرتبطون بهذا الالتزام.', 'No clients are assigned to this obligation.'), error: true);
+      return;
+    }
+    final frequency = data.catalogue.firstWhere((x) => x['id'] == draft.obligationId)['frequency'] as String;
+    final periodCount = switch (frequency) {
+      'monthly' => 12,
+      'quarterly' => 4,
+      'annual' => 1,
+      _ => 0,
+    };
+    if (periodCount == 0) {
+      _message(tr('دورية الالتزام غير مدعومة للإنشاء الجماعي.', 'This obligation frequency is not supported for bulk creation.'), error: true);
+      return;
+    }
+    final existing = data.periods.map((p) =>
+      '${p['client_tax_obligation_id']}|${p['period_start']}|${p['period_end']}',
+    ).toSet();
+    final rows = <Map<String, dynamic>>[];
+    var skipped = 0;
+    for (final link in links) {
+      for (var i = 0; i < periodCount; i++) {
+        final start = switch (frequency) {
+          'monthly' => DateTime(draft.year, i + 1, 1),
+          'quarterly' => DateTime(draft.year, i * 3 + 1, 1),
+          _ => DateTime(draft.year, 1, 1),
+        };
+        final end = switch (frequency) {
+          'monthly' => DateTime(draft.year, i + 2, 0),
+          'quarterly' => DateTime(draft.year, i * 3 + 4, 0),
+          _ => DateTime(draft.year, 12, 31),
+        };
+        final key = '${link['id']}|${_date(start)}|${_date(end)}';
+        if (existing.contains(key)) {
+          skipped++;
+          continue;
+        }
+        rows.add({
+          'firm_id': widget.firmId,
+          'client_id': link['client_id'],
+          'client_tax_obligation_id': link['id'],
+          'period_start': _date(start),
+          'period_end': _date(end),
+          'due_date': null,
+          'assignee_membership_id': draft.assigneeId,
+          'reviewer_membership_id': draft.reviewerId,
+          'notes': draft.notes.trim().isEmpty ? null : draft.notes.trim(),
+          'created_by_membership_id': widget.membershipId,
+          'updated_by_membership_id': widget.membershipId,
+        });
+        existing.add(key);
+      }
+    }
+    if (rows.isEmpty) {
+      _message(tr('كل الفترات المحددة موجودة بالفعل. لم يتم إنشاء سجلات جديدة.', 'All selected periods already exist. Nothing new was created.'));
+      return;
+    }
+    try {
+      for (var offset = 0; offset < rows.length; offset += 100) {
+        final end = (offset + 100 < rows.length) ? offset + 100 : rows.length;
+        await _db.from('tax_filing_periods').insert(rows.sublist(offset, end));
+      }
+      await _refresh();
+      widget.onRefreshWorkspace();
+      _message(tr('تم إنشاء ${rows.length} فترة إقرار. تم تخطي ${skipped} فترة موجودة مسبقًا. مواعيد الاستحقاق تُضاف يدويًا.', 'Created ${rows.length} filing periods; skipped ${skipped} existing periods. Due dates must be entered manually.'));
+    } on PostgrestException catch (e) {
+      _message(e.code == '23505'
+        ? tr('حدث تعارض بسبب وجود فترة مكررة. حدّث القائمة وحاول مرة أخرى.', 'A duplicate period was detected. Refresh and try again.')
+        : e.message, error: true);
+      await _refresh();
+    }
+  }
+
   Future<void> _changeStatus(String id, String status) async {
     try {
       final update = <String, dynamic>{'status': status, 'updated_by_membership_id': widget.membershipId};
@@ -236,7 +328,11 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
               ])),
               if (widget.filterClientId != null || widget.filterPeriodId != null)
                 TextButton.icon(onPressed: widget.onClearFilters, icon: const Icon(Icons.clear, size: 16), label: Text(tr('عرض الكل', 'Show all'))),
-              if (widget.canManage) FilledButton.icon(onPressed: () => _create(data), icon: const Icon(Icons.add), label: Text(tr('فترة إقرار جديدة', 'New filing period'))),
+              if (widget.canManage) ...[
+                OutlinedButton.icon(onPressed: () => _createBulk(data), icon: const Icon(Icons.playlist_add), label: Text(tr('إنشاء جماعي', 'Bulk create'))),
+                const SizedBox(width: 8),
+                FilledButton.icon(onPressed: () => _create(data), icon: const Icon(Icons.add), label: Text(tr('فترة إقرار جديدة', 'New filing period'))),
+              ],
             ]),
             const SizedBox(height: 16),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -568,4 +664,80 @@ class _FilingDialogState extends State<_FilingDialog> {
   );
 
   String _date(DateTime value) => value.toIso8601String().substring(0, 10);
+}
+
+class _BulkFilingDraft {
+  const _BulkFilingDraft({required this.obligationId, required this.year, required this.assigneeId, required this.reviewerId, required this.notes});
+  final String obligationId;
+  final int year;
+  final String assigneeId;
+  final String? reviewerId;
+  final String notes;
+}
+
+class _BulkFilingDialog extends StatefulWidget {
+  const _BulkFilingDialog({required this.locale, required this.catalogue, required this.clientObligations, required this.members, required this.currentMembershipId});
+  final String locale;
+  final List<Map<String, dynamic>> catalogue, clientObligations, members;
+  final String currentMembershipId;
+  @override
+  State<_BulkFilingDialog> createState() => _BulkFilingDialogState();
+}
+
+class _BulkFilingDialogState extends State<_BulkFilingDialog> {
+  late final _available = widget.catalogue.where((o) => widget.clientObligations.any((l) => l['obligation_id'] == o['id'])).toList();
+  late String? _obligationId = _available.isEmpty ? null : _available.first['id'] as String;
+  late int _year = DateTime.now().year;
+  late String _assigneeId = widget.currentMembershipId;
+  String? _reviewerId;
+  final _notes = TextEditingController();
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+  int _clientCount(String? id) => widget.clientObligations.where((x) => x['obligation_id'] == id).length;
+  @override
+  void dispose() { _notes.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('إنشاء فترات الإقرارات دفعة واحدة', 'Bulk create filing periods')),
+    content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      DropdownButtonFormField<String>(
+        initialValue: _obligationId,
+        decoration: InputDecoration(labelText: tr('الالتزام الضريبي', 'Tax obligation')),
+        items: _available.map((o) => DropdownMenuItem(value: o['id'] as String, child: Text('${ar ? o['name_ar'] : o['name_en']}'))).toList(),
+        onChanged: (v) => setState(() => _obligationId = v),
+      ),
+      const SizedBox(height: 8),
+      Align(alignment: AlignmentDirectional.centerStart, child: Text('${tr('عدد العملاء المرتبطين: ', 'Assigned clients: ')}${_clientCount(_obligationId)}')),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<int>(
+        initialValue: _year,
+        decoration: InputDecoration(labelText: tr('السنة الضريبية', 'Tax year')),
+        items: [for (var y = DateTime.now().year - 3; y <= DateTime.now().year + 2; y++) DropdownMenuItem(value: y, child: Text('$y'))],
+        onChanged: (v) => setState(() { if (v != null) _year = v; }),
+      ),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(
+        initialValue: _assigneeId,
+        decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
+        items: widget.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String))).toList(),
+        onChanged: (v) => setState(() { if (v != null) { _assigneeId = v; if (_reviewerId == v) _reviewerId = null; } }),
+      ),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String?>(
+        initialValue: _reviewerId,
+        decoration: InputDecoration(labelText: tr('المراجع', 'Reviewer')),
+        items: [DropdownMenuItem<String?>(value: null, child: Text(tr('غير محدد', 'Unassigned'))), ...widget.members.where((m) => m['membership_id'] != _assigneeId).map((m) => DropdownMenuItem<String?>(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String)))],
+        onChanged: (v) => setState(() => _reviewerId = v),
+      ),
+      const SizedBox(height: 12),
+      TextField(controller: _notes, decoration: InputDecoration(labelText: tr('ملاحظات مشتركة (اختياري)', 'Shared notes (optional)'))),
+      const SizedBox(height: 12),
+      Text(tr('سيتم إنشاء 12 فترة للشهري أو 4 للربع سنوي أو فترة واحدة للسنوي لكل عميل مرتبط. لن يتم تحديد مواعيد الاستحقاق تلقائيًا، وسيتم تخطي الفترات الموجودة.', 'Creates 12 monthly, 4 quarterly, or 1 annual period per assigned client. Due dates are not calculated automatically; existing periods are skipped.'), style: Theme.of(context).textTheme.bodySmall),
+    ]))),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
+      FilledButton(onPressed: _obligationId == null || _clientCount(_obligationId) == 0 ? null : () => Navigator.pop(context, _BulkFilingDraft(obligationId: _obligationId!, year: _year, assigneeId: _assigneeId, reviewerId: _reviewerId, notes: _notes.text)), child: Text(tr('إنشاء الفترات', 'Create periods'))),
+    ],
+  );
 }
