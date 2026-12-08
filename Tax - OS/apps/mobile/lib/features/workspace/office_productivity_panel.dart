@@ -80,7 +80,7 @@ class _OfficeProductivityPanelState extends State<OfficeProductivityPanel> {
             .select('id, client_id, status, due_date, period_start, period_end, filed_at, paid_at')
             .eq('firm_id', widget.firmId)
             .lte('period_start', end.subtract(const Duration(days: 1)).toIso8601String().substring(0, 10))
-            .gte('period_end', start.toIso8601String().substring(0, 10)))
+            .gte('period_end', start.toIso8601String().substring(0, 10))
         : <Map<String, dynamic>>[];
 
     final names = <String, String>{
