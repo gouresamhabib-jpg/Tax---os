@@ -36,6 +36,7 @@ class TaxFilingPeriodsPanel extends StatefulWidget {
 class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<_FilingData> _future;
+  String _viewFilter = 'all';
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
@@ -164,13 +165,38 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       final links = {for (final x in data.clientObligations) x['id'] as String: x};
       final members = {for (final x in data.members) x['membership_id'] as String: x['display_name'] as String};
       final tasks = {for (final x in data.workItems.where((x) => x['tax_filing_period_id'] != null)) x['tax_filing_period_id'] as String: x};
-      final rows = data.periods.where((p) =>
+      final allRows = data.periods.where((p) =>
         clients.containsKey(p['client_id']) &&
         links.containsKey(p['client_tax_obligation_id']) &&
         (widget.filterClientId == null || p['client_id'] == widget.filterClientId) &&
         (widget.filterPeriodId == null || p['id'] == widget.filterPeriodId)
       ).toList();
-      final counts = {for (final s in _statuses) s: rows.where((x) => x['status'] == s).length};
+      final today = DateTime.now();
+      final todayDate = DateTime(today.year, today.month, today.day);
+      bool isOpen(Map<String, dynamic> p) => !{'filed', 'paid', 'closed'}.contains(p['status']);
+      bool isOverdue(Map<String, dynamic> p) {
+        final due = DateTime.tryParse(p['due_date']?.toString() ?? '');
+        return isOpen(p) && due != null && DateTime(due.year, due.month, due.day).isBefore(todayDate);
+      }
+      bool isDueSoon(Map<String, dynamic> p) {
+        final due = DateTime.tryParse(p['due_date']?.toString() ?? '');
+        if (!isOpen(p) || due == null) return false;
+        final day = DateTime(due.year, due.month, due.day);
+        return !day.isBefore(todayDate) && !day.isAfter(todayDate.add(const Duration(days: 7)));
+      }
+      final overdueCount = allRows.where(isOverdue).length;
+      final dueSoonCount = allRows.where(isDueSoon).length;
+      final unassignedCount = allRows.where((p) => isOpen(p) && p['assignee_membership_id'] == null).length;
+      final noDueDateCount = allRows.where((p) => isOpen(p) && p['due_date'] == null).length;
+      final rows = allRows.where((p) => switch (_viewFilter) {
+        'overdue' => isOverdue(p),
+        'due_soon' => isDueSoon(p),
+        'unassigned' => isOpen(p) && p['assignee_membership_id'] == null,
+        'no_due_date' => isOpen(p) && p['due_date'] == null,
+        'open' => isOpen(p),
+        _ => true,
+      }).toList();
+      final counts = {for (final s in _statuses) s: allRows.where((x) => x['status'] == s).length};
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Center(child: ConstrainedBox(
@@ -187,10 +213,37 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
               if (widget.canManage) FilledButton.icon(onPressed: () => _create(data), icon: const Icon(Icons.add), label: Text(tr('فترة إقرار جديدة', 'New filing period'))),
             ]),
             const SizedBox(height: 16),
-            Wrap(spacing: 8, runSpacing: 8, children: [for (final s in _statuses) Chip(label: Text('${_statusLabel(s)}: ${counts[s]}'))]),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final s in _statuses) Chip(label: Text('${_statusLabel(s)}: ${counts[s]}')),
+              Chip(avatar: const Icon(Icons.warning_amber_rounded, size: 16), label: Text('${tr('متأخرة', 'Overdue')}: $overdueCount')),
+              Chip(avatar: const Icon(Icons.upcoming_outlined, size: 16), label: Text('${tr('خلال 7 أيام', 'Due in 7 days')}: $dueSoonCount')),
+              Chip(avatar: const Icon(Icons.person_off_outlined, size: 16), label: Text('${tr('دون مسؤول', 'Unassigned')}: $unassignedCount')),
+              Chip(avatar: const Icon(Icons.event_busy_outlined, size: 16), label: Text('${tr('دون موعد', 'No due date')}: $noDueDateCount')),
+            ]),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final filter in const ['all', 'open', 'overdue', 'due_soon', 'unassigned', 'no_due_date'])
+                FilterChip(
+                  selected: _viewFilter == filter,
+                  label: Text(switch (filter) {
+                    'open' => tr('المفتوحة', 'Open'),
+                    'overdue' => tr('المتأخرة', 'Overdue'),
+                    'due_soon' => tr('تستحق خلال 7 أيام', 'Due in 7 days'),
+                    'unassigned' => tr('دون مسؤول', 'Unassigned'),
+                    'no_due_date' => tr('دون موعد استحقاق', 'No due date'),
+                    _ => tr('الكل', 'All'),
+                  }),
+                  onSelected: (_) => setState(() => _viewFilter = filter),
+                ),
+            ]),
             const SizedBox(height: 16),
             if (rows.isEmpty)
-              Card(child: Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(tr('لا توجد فترات إقرار بعد. أنشئ فترة جديدة لالتزام مربوط بأحد العملاء.', 'No filing periods yet. Create a period for an obligation assigned to a client.'), textAlign: TextAlign.center))))
+              Card(child: Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(
+                allRows.isEmpty
+                    ? tr('لا توجد فترات إقرار بعد. أنشئ فترة جديدة لالتزام مربوط بأحد العملاء.', 'No filing periods yet. Create a period for an obligation assigned to a client.')
+                    : tr('لا توجد نتائج لهذا الفلتر.', 'No filing periods match this filter.'),
+                textAlign: TextAlign.center,
+              ))))
             else
               Card(child: Column(children: [
                 for (var i = 0; i < rows.length; i++) ...[
