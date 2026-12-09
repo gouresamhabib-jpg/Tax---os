@@ -331,7 +331,7 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
                   padding: const EdgeInsets.all(16),
                   child: Row(children: [
                     Expanded(child: Text(tr('مهام مفتوحة بدون مسؤول', 'Open tasks without an assignee'), style: Theme.of(context).textTheme.titleMedium)),
-                    Text('$unassignedOpenCount', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                    Text('${data.unassignedOpenCount}', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                   ]),
                 )),
               ],
