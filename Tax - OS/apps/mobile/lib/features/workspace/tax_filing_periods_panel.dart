@@ -453,7 +453,7 @@ class _FilingAssignmentDraft {
     required this.dueDate,
     required this.notes,
   });
-  final String assigneeId;
+  final String? assigneeId;
   final String? reviewerId;
   final String? dueDate;
   final String notes;
@@ -474,7 +474,7 @@ class _FilingAssignmentDialog extends StatefulWidget {
 }
 
 class _FilingAssignmentDialogState extends State<_FilingAssignmentDialog> {
-  late String _assigneeId = widget.period['assignee_membership_id'] as String;
+  late String? _assigneeId = widget.period['assignee_membership_id'] as String?;
   late String? _reviewerId = widget.period['reviewer_membership_id'] as String?;
   late String? _dueDate = widget.period['due_date'] as String?;
   late final TextEditingController _notes = TextEditingController(
@@ -508,12 +508,14 @@ class _FilingAssignmentDialogState extends State<_FilingAssignmentDialog> {
             DropdownButtonFormField<String>(
               initialValue: _assigneeId,
               decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
-              items: widget.members.map((m) => DropdownMenuItem(
-                value: m['membership_id'] as String,
-                child: Text((m['display_name'] ?? m['email'] ?? '') as String),
-              )).toList(),
+              items: [
+                DropdownMenuItem<String?>(value: null, child: Text(tr('غير محدد', 'Unassigned'))),
+                ...widget.members.map((m) => DropdownMenuItem<String?>(
+                  value: m['membership_id'] as String,
+                  child: Text((m['display_name'] ?? m['email'] ?? '') as String),
+                )),
+              ],
               onChanged: (v) => setState(() {
-                if (v == null) return;
                 _assigneeId = v;
                 if (_reviewerId == _assigneeId) _reviewerId = null;
               }),
