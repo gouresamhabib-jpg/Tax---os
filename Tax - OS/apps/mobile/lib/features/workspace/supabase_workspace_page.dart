@@ -1057,6 +1057,9 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     'filing_due_today' => tr('إقرار مستحق اليوم', 'Filing due today'),
     'filing_due_soon' => tr('إقرار يستحق غدًا', 'Filing due tomorrow'),
     'filing_overdue' => tr('إقرار متأخر', 'Overdue filing'),
+    'filing_unassigned_due_today' => tr('إقرار غير مكلف بمسؤول ومستحق اليوم', 'Unassigned filing due today'),
+    'filing_unassigned_due_soon' => tr('إقرار غير مكلف بمسؤول ويستحق غدًا', 'Unassigned filing due tomorrow'),
+    'filing_unassigned_overdue' => tr('إقرار غير مكلف بمسؤول ومتأخر', 'Unassigned overdue filing'),
     _ => tr('إشعار جديد', 'New notification'),
   };
 
@@ -1102,6 +1105,9 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                         'filing_due_today' => Icons.receipt_long_outlined,
                         'filing_due_soon' => Icons.event_outlined,
                         'filing_overdue' => Icons.warning_amber_rounded,
+                        'filing_unassigned_due_today' => Icons.person_off_outlined,
+                        'filing_unassigned_due_soon' => Icons.person_off_outlined,
+                        'filing_unassigned_overdue' => Icons.warning_amber_rounded,
                         _ => Icons.assignment_outlined,
                       };
                       return ListTile(
