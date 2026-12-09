@@ -564,23 +564,31 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           .limit(100);
 
       final tasks = await _db.from('work_items')
-          .select('id, title, status, due_at, assignee_membership_id, priority')
+          .select('id, title, status, due_at, assignee_membership_id, reviewer_membership_id, priority, tax_filing_period_id')
           .eq('firm_id', widget.firmId)
           .eq('client_id', clientId)
           .isFilter('archived_at', null)
           .order('due_at');
 
       final obligations = await _db.from('client_tax_obligations')
-          .select('obligation_id, effective_from, notes')
+          .select('id, obligation_id, effective_from, notes')
           .eq('firm_id', widget.firmId)
           .eq('client_id', clientId)
           .eq('is_active', true);
       final catalogue = await _db.from('tax_obligation_catalog')
           .select('id, name_ar, name_en, frequency')
           .eq('is_active', true);
+      final filingPeriods = await _db.from('tax_filing_periods')
+          .select('id, client_tax_obligation_id, period_start, period_end, due_date, status, assignee_membership_id, reviewer_membership_id')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .order('due_date');
       final obligationNames = {
         for (final item in catalogue)
           item['id'] as String: _isArabic ? item['name_ar'] as String : item['name_en'] as String,
+      };
+      final obligationIdByClientLink = {
+        for (final item in obligations) item['id'] as String: item['obligation_id'] as String,
       };
 
       final members = await _membersFuture;
@@ -654,6 +662,40 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                           _detailLine(tr('آخر تحديث', 'Last updated'), details['updated_at']?.toString() ?? ''),
                         ]),
                         const SizedBox(height: 18),
+                        _profileSection(tr('ملخص الموقف الحالي', 'Current status summary'), [
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              _profileMetric(
+                                tr('إجمالي المهام', 'Total tasks'),
+                                '${tasks.length}',
+                                Icons.task_alt_outlined,
+                              ),
+                              _profileMetric(
+                                tr('مهام مفتوحة', 'Open tasks'),
+                                '${tasks.where((task) => !{'completed', 'cancelled'}.contains(task['status'])).length}',
+                                Icons.pending_actions_outlined,
+                              ),
+                              _profileMetric(
+                                tr('مهام متأخرة', 'Overdue tasks'),
+                                '${tasks.where((task) => _isOverdueTimestamp(task['due_at']) && !{'completed', 'cancelled'}.contains(task['status'])).length}',
+                                Icons.warning_amber_outlined,
+                              ),
+                              _profileMetric(
+                                tr('فترات إقرار مفتوحة', 'Open filing periods'),
+                                '${filingPeriods.where((period) => !{'filed', 'paid', 'closed'}.contains(period['status'])).length}',
+                                Icons.receipt_long_outlined,
+                              ),
+                              _profileMetric(
+                                tr('إقرارات متأخرة', 'Overdue filings'),
+                                '${filingPeriods.where((period) => _isBeforeToday(period['due_date']) && !{'filed', 'paid', 'closed'}.contains(period['status'])).length}',
+                                Icons.event_busy_outlined,
+                              ),
+                            ],
+                          ),
+                        ]),
+                        const SizedBox(height: 18),
                         ClientPortalCredentialsPanel(
                           locale: widget.locale,
                           firmId: widget.firmId,
@@ -687,6 +729,31 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             ),
                         ]),
                         const SizedBox(height: 18),
+                        _profileSection(tr('فترات الإقرارات الضريبية', 'Tax filing periods'), [
+                          if (filingPeriods.isEmpty)
+                            Text(tr('لا توجد فترات إقرار مسجلة لهذا العميل حتى الآن.', 'No filing periods have been recorded for this client yet.')),
+                          for (final period in filingPeriods)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.receipt_long_outlined),
+                              title: Text(
+                                obligationNames[obligationIdByClientLink[period['client_tax_obligation_id']]] ??
+                                    tr('إقرار ضريبي', 'Tax filing'),
+                              ),
+                              subtitle: Text([
+                                tr('الفترة: ', 'Period: ') + _dateOnly(period['period_start']) + ' – ' + _dateOnly(period['period_end']),
+                                tr('الحالة: ', 'Status: ') + _filingStatusLabel(period['status']?.toString()),
+                                if (period['due_date'] != null)
+                                  tr('موعد الاستحقاق: ', 'Due: ') + _dateOnly(period['due_date']),
+                                if (period['assignee_membership_id'] != null)
+                                  tr('المسؤول: ', 'Assignee: ') + (names[period['assignee_membership_id']] ?? tr('غير معروف', 'Unknown')),
+                                if (period['reviewer_membership_id'] != null)
+                                  tr('المراجع: ', 'Reviewer: ') + (names[period['reviewer_membership_id']] ?? tr('غير معروف', 'Unknown')),
+                              ].join(' • ')),
+                            ),
+                        ]),
+                        const SizedBox(height: 18),
                         _profileSection(tr('مهام العميل', 'Client tasks'), [
                           if (tasks.isEmpty) Text(tr('لا توجد مهام مسجلة لهذا العميل.', 'No tasks recorded for this client.')),
                           for (final task in tasks)
@@ -696,7 +763,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                               leading: const Icon(Icons.task_alt_outlined),
                               title: Text(task['title'] as String),
                               subtitle: Text([
-                                tr('الحالة: ', 'Status: ') + (task['status']?.toString() ?? ''),
+                                tr('الحالة: ', 'Status: ') + _workStatusLabel(task['status']?.toString()),
                                 if (task['due_at'] != null) tr('الاستحقاق: ', 'Due: ') + (task['due_at'] as String).substring(0, 10),
                                 if (task['assignee_membership_id'] != null) tr('المسؤول: ', 'Assignee: ') + (names[task['assignee_membership_id']] ?? ''),
                               ].join(' • ')),
@@ -785,6 +852,68 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       if (mounted) _showMessage(error.toString(), isError: true);
     }
   }
+
+  bool _isOverdueTimestamp(dynamic value) {
+    if (value == null) return false;
+    final due = DateTime.tryParse(value.toString());
+    return due != null && due.isBefore(DateTime.now());
+  }
+
+  bool _isBeforeToday(dynamic value) {
+    if (value == null) return false;
+    final date = value.toString();
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    return date.length >= 10 && date.substring(0, 10).compareTo(today) < 0;
+  }
+
+  String _dateOnly(dynamic value) {
+    if (value == null) return '';
+    final date = value.toString();
+    return date.length >= 10 ? date.substring(0, 10) : date;
+  }
+
+  String _workStatusLabel(String? status) => switch (status) {
+    'todo' => tr('لم تبدأ', 'To do'),
+    'in_progress' => tr('قيد التنفيذ', 'In progress'),
+    'ready_for_review' => tr('بانتظار المراجعة', 'Ready for review'),
+    'completed' => tr('مكتملة', 'Completed'),
+    'cancelled' => tr('ملغاة', 'Cancelled'),
+    _ => status ?? tr('غير محدد', 'Not set'),
+  };
+
+  String _filingStatusLabel(String? status) => switch (status) {
+    'not_started' => tr('لم يبدأ', 'Not started'),
+    'in_progress' => tr('قيد التنفيذ', 'In progress'),
+    'ready_for_review' => tr('بانتظار المراجعة', 'Ready for review'),
+    'filed' => tr('تم التقديم', 'Filed'),
+    'paid' => tr('تم السداد', 'Paid'),
+    'closed' => tr('مغلق', 'Closed'),
+    _ => status ?? tr('غير محدد', 'Not set'),
+  };
+
+  Widget _profileMetric(String label, String value, IconData icon) => Container(
+    constraints: const BoxConstraints(minWidth: 145),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ],
+    ),
+  );
 
   Widget _profileSection(String title, List<Widget> children) => Card(
     margin: EdgeInsets.zero,
