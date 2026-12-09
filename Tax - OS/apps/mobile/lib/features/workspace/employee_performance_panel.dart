@@ -79,11 +79,42 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
         ..addAll(ownEvents.map((e) => e['work_item_id'] as String).toSet());
     }
 
+    final currentTasks = List<Map<String, dynamic>>.from(await _db
+        .from('work_items')
+        .select('id, status, assignee_membership_id, due_at')
+        .eq('firm_id', widget.firmId)
+        .isFilter('archived_at', null));
+    final currentOpenByMember = <String, int>{};
+    final currentOverdueByMember = <String, int>{};
+    final currentReviewByMember = <String, int>{};
+    var unassignedOpenCount = 0;
+    for (final task in currentTasks) {
+      if ({'completed', 'cancelled'}.contains(task['status'])) continue;
+      final assignee = task['assignee_membership_id'] as String?;
+      if (assignee == null) {
+        if (widget.canManage) unassignedOpenCount++;
+        continue;
+      }
+      if (!widget.canManage && assignee != widget.membershipId) continue;
+      currentOpenByMember.update(assignee, (value) => value + 1, ifAbsent: () => 1);
+      final due = DateTime.tryParse(task['due_at']?.toString() ?? '');
+      if (due != null && due.isBefore(DateTime.now())) {
+        currentOverdueByMember.update(assignee, (value) => value + 1, ifAbsent: () => 1);
+      }
+      if (task['status'] == 'ready_for_review') {
+        currentReviewByMember.update(assignee, (value) => value + 1, ifAbsent: () => 1);
+      }
+    }
+
     if (taskIds.isEmpty) {
       return _PerformanceData(
         names: names,
         tasksByMember: const {},
         returnedByMember: const {},
+        currentOpenByMember: currentOpenByMember,
+        currentOverdueByMember: currentOverdueByMember,
+        currentReviewByMember: currentReviewByMember,
+        unassignedOpenCount: unassignedOpenCount,
       );
     }
 
@@ -162,6 +193,10 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
       names: names,
       tasksByMember: byMember,
       returnedByMember: returnedByMember,
+      currentOpenByMember: currentOpenByMember,
+      currentOverdueByMember: currentOverdueByMember,
+      currentReviewByMember: currentReviewByMember,
+      unassignedOpenCount: unassignedOpenCount,
     );
   }
 
@@ -186,7 +221,7 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
 
   Future<void> _copyCsv(_PerformanceData data, List<String> memberIds) async {
     final rows = <List<Object?>>[
-      [tr('الموظف', 'Employee'), tr('إجمالي المهام', 'Assigned tasks'), tr('مكتملة', 'Completed'), tr('متأخرة حاليًا', 'Overdue now'), tr('بانتظار المراجعة', 'Pending review'), tr('مرات الإرجاع', 'Returns'), tr('نسبة الإنجاز', 'Completion rate')],
+      [tr('الموظف', 'Employee'), tr('إجمالي المهام', 'Assigned tasks'), tr('مكتملة', 'Completed'), tr('متأخرة حاليًا بالفترة', 'Period overdue'), tr('بانتظار المراجعة بالفترة', 'Period pending review'), tr('مرات الإرجاع', 'Returns'), tr('نسبة الإنجاز', 'Completion rate'), tr('عبء العمل المفتوح حاليًا', 'Current open workload'), tr('المتأخر حاليًا', 'Currently overdue'), tr('بانتظار المراجعة حاليًا', 'Currently pending review')],
       for (final id in memberIds)
         [
           data.names[id] ?? tr('عضو بالفريق', 'Team member'),
@@ -199,6 +234,9 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
           data.tasksByMember[id]!.where((t) => t['_current_for_member'] == true && t['status'] == 'ready_for_review').length,
           data.returnedByMember[id] ?? 0,
           '${_rate(data.tasksByMember[id] ?? const <Map<String, dynamic>>[])}%',
+          data.currentOpenByMember[id] ?? 0,
+          data.currentOverdueByMember[id] ?? 0,
+          data.currentReviewByMember[id] ?? 0,
         ],
     ];
     final csv = rows.map((r) => r.map((v) => '"${(v ?? '').toString().replaceAll('"', '""')}"').join(',')).join('\r\n');
@@ -280,10 +318,23 @@ class _EmployeePerformancePanelState extends State<EmployeePerformancePanel> {
                         _Metric(label: tr('بانتظار المراجعة', 'Pending review'), value: review.toString()),
                         _Metric(label: tr('مرات الإرجاع', 'Returns'), value: returned.toString()),
                         _Metric(label: tr('نسبة الإنجاز', 'Completion rate'), value: '${_rate(tasks)}%'),
+                        _Metric(label: tr('عبء العمل المفتوح حاليًا', 'Current open workload'), value: '${data.currentOpenByMember[id] ?? 0}'),
+                        _Metric(label: tr('المتأخر حاليًا', 'Currently overdue'), value: '${data.currentOverdueByMember[id] ?? 0}'),
+                        _Metric(label: tr('بانتظار المراجعة حاليًا', 'Currently pending review'), value: '${data.currentReviewByMember[id] ?? 0}'),
                       ]),
                     ])),
                   );
                 }),
+              if (widget.canManage) ...[
+                const SizedBox(height: 8),
+                Card(child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(children: [
+                    Expanded(child: Text(tr('مهام مفتوحة بدون مسؤول', 'Open tasks without an assignee'), style: Theme.of(context).textTheme.titleMedium)),
+                    Text('$unassignedOpenCount', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                  ]),
+                )),
+              ],
               const SizedBox(height: 8),
               Text(tr('نسبة الإنجاز = المهام التي أُنجزت خلال الفترة وكان الموظف مسؤولًا عنها وقت الإنجاز ÷ المهام المسندة إليه خلال الفترة. مرات الإرجاع تُنسب للمسؤول وقت الإرجاع. المتأخرات والمراجعات تخص المسؤول الحالي.', 'Completion rate = tasks completed during the period while assigned to the employee divided by distinct tasks assigned during the period. Returns are attributed to the assignee at the time of return. Overdue and review counts reflect current ownership.'), style: Theme.of(context).textTheme.bodySmall),
             ]),
@@ -299,10 +350,18 @@ class _PerformanceData {
     required this.names,
     required this.tasksByMember,
     required this.returnedByMember,
+    required this.currentOpenByMember,
+    required this.currentOverdueByMember,
+    required this.currentReviewByMember,
+    required this.unassignedOpenCount,
   });
   final Map<String, String> names;
   final Map<String, List<Map<String, dynamic>>> tasksByMember;
   final Map<String, int> returnedByMember;
+  final Map<String, int> currentOpenByMember;
+  final Map<String, int> currentOverdueByMember;
+  final Map<String, int> currentReviewByMember;
+  final int unassignedOpenCount;
 }
 
 class _Metric extends StatelessWidget {
