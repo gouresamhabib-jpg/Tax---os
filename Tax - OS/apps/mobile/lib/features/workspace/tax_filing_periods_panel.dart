@@ -505,7 +505,7 @@ class _FilingAssignmentDialogState extends State<_FilingAssignmentDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DropdownButtonFormField<String>(
+            DropdownButtonFormField<String?>(
               initialValue: _assigneeId,
               decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
               items: [
