@@ -1400,7 +1400,6 @@ class _ClientsPanel extends StatelessWidget {
             if (memberSnapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
             if (memberSnapshot.hasError) return _ErrorText(error: memberSnapshot.error.toString());
             final members = memberSnapshot.data ?? [];
-            final memberNames = {for (final m in members) m['membership_id'] as String: m['display_name'] as String};
             return Card(
               child: Column(
                 children: [
