@@ -43,6 +43,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   int _refreshNonce = 0;
   String? _filingClientFilterId;
   String? _filingPeriodFilterId;
+  String? _selectedTaskId;
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<List<Map<String, dynamic>>> _clientsFuture;
   late Future<List<Map<String, dynamic>>> _tasksFuture;
@@ -279,10 +280,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   onEdit: _editTask,
                   onStatusChanged: _changeTaskStatus,
                   onReview: _reviewTask,
+                  selectedTaskId: _selectedTaskId,
+                  onClearTaskFilter: () => setState(() => _selectedTaskId = null),
                   onOpenFiling: (periodId) => setState(() {
                     _filingPeriodFilterId = periodId;
                     _filingClientFilterId = null;
-                    _selectedIndex = 4;
+                    _selectedIndex = 5;
                   }),
                 ),
                 TeamManagementPanel(
@@ -736,6 +739,11 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
+                              onTap: () => setState(() {
+                                _filingPeriodFilterId = period['id'] as String;
+                                _filingClientFilterId = null;
+                                _selectedIndex = 5;
+                              }),
                               leading: const Icon(Icons.receipt_long_outlined),
                               title: Text(
                                 obligationNames[obligationIdByClientLink[period['client_tax_obligation_id']]] ??
@@ -760,6 +768,10 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
+                              onTap: () => setState(() {
+                                _selectedTaskId = task['id'] as String;
+                                _selectedIndex = 2;
+                              }),
                               leading: const Icon(Icons.task_alt_outlined),
                               title: Text(task['title'] as String),
                               subtitle: Text([
@@ -1438,6 +1450,8 @@ class _TasksPanel extends StatefulWidget {
     required this.onEdit,
     required this.onStatusChanged,
     required this.onReview,
+    required this.selectedTaskId,
+    required this.onClearTaskFilter,
     required this.onOpenFiling,
   });
 
@@ -1452,6 +1466,8 @@ class _TasksPanel extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onEdit;
   final Future<void> Function(String id, String status) onStatusChanged;
   final ValueChanged<Map<String, dynamic>> onReview;
+  final String? selectedTaskId;
+  final VoidCallback onClearTaskFilter;
   final ValueChanged<String> onOpenFiling;
 
   @override
@@ -1547,7 +1563,9 @@ class _TasksPanelState extends State<_TasksPanel> {
                 final progressCount = tasks.where((t) => t['status'] == 'in_progress').length;
                 final completedCount = tasks.where((t) => t['status'] == 'completed').length;
                 final reviewCount = tasks.where((t) => t['status'] == 'ready_for_review').length;
-                final visibleTasks = tasks.where((t) => _matchesFilter(t, today)).toList();
+                final visibleTasks = tasks.where((t) => _matchesFilter(t, today)).where((task) =>
+                  widget.selectedTaskId == null || task['id'] == widget.selectedTaskId
+                ).toList();
 
                 final groupedTasks = <String, List<Map<String, dynamic>>>{};
                 for (final task in visibleTasks) {
@@ -1578,6 +1596,24 @@ class _TasksPanelState extends State<_TasksPanel> {
                         const Expanded(child: SizedBox()),
                       ],
                     ),
+                    if (widget.selectedTaskId != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(
+                              tr('عرض المهمة المحددة من ملف العميل', 'Showing the task selected from the client profile'),
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            )),
+                            TextButton.icon(
+                              onPressed: widget.onClearTaskFilter,
+                              icon: const Icon(Icons.clear),
+                              label: Text(tr('عرض كل المهام', 'Show all tasks')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -1624,6 +1660,7 @@ class _TasksPanelState extends State<_TasksPanel> {
                                 onTap: task['tax_filing_period_id'] != null
                                     ? () => widget.onOpenFiling(task['tax_filing_period_id'] as String)
                                     : null,
+                                selected: widget.selectedTaskId == task['id'],
                                 title: Text(task['title'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                                 subtitle: Padding(
                                   padding: const EdgeInsets.only(top: 6),
