@@ -37,6 +37,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<_FilingData> _future;
   String _viewFilter = 'all';
+  final Set<String> _selectedPeriodIds = <String>{};
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
@@ -214,6 +215,33 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
     }
   }
 
+  Future<void> _bulkAssign(_FilingData data) async {
+    if (!widget.canManage || _selectedPeriodIds.isEmpty) return;
+    final selectedIds = _selectedPeriodIds.toList();
+    final draft = await showDialog<_BulkAssignmentDraft>(
+      context: context,
+      builder: (_) => _BulkAssignmentDialog(
+        locale: widget.locale,
+        members: data.members,
+        currentMembershipId: widget.membershipId,
+      ),
+    );
+    if (draft == null) return;
+    try {
+      await _db.from('tax_filing_periods').update({
+        'assignee_membership_id': draft.assigneeId,
+        'reviewer_membership_id': draft.reviewerId,
+        'updated_by_membership_id': widget.membershipId,
+      }).eq('firm_id', widget.firmId).inFilter('id', selectedIds);
+      setState(() => _selectedPeriodIds.clear());
+      await _refresh();
+      widget.onRefreshWorkspace();
+      _message(tr('تم تحديث تكليف ${selectedIds.length} فترة إقرار.', 'Updated assignments for ${selectedIds.length} filing periods.'));
+    } on PostgrestException catch (e) {
+      _message(e.message, error: true);
+    }
+  }
+
   Future<void> _changeStatus(String id, String status) async {
     try {
       final update = <String, dynamic>{'status': status, 'updated_by_membership_id': widget.membershipId};
@@ -328,6 +356,8 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
               ])),
               if (widget.filterClientId != null || widget.filterPeriodId != null)
                 TextButton.icon(onPressed: widget.onClearFilters, icon: const Icon(Icons.clear, size: 16), label: Text(tr('عرض الكل', 'Show all'))),
+              if (widget.canManage && _selectedPeriodIds.isNotEmpty)
+                OutlinedButton.icon(onPressed: () => _bulkAssign(data), icon: const Icon(Icons.group_add_outlined), label: Text(tr('توزيع المحدد (${_selectedPeriodIds.length})', 'Assign selected (${_selectedPeriodIds.length})'))),
               if (widget.canManage) ...[
                 OutlinedButton.icon(onPressed: () => _createBulk(data), icon: const Icon(Icons.playlist_add), label: Text(tr('إنشاء جماعي', 'Bulk create'))),
                 const SizedBox(width: 8),
@@ -382,7 +412,20 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
                     return ListTile(
                       isThreeLine: true,
                       onTap: widget.onOpenTasks,
-                      leading: CircleAvatar(child: Icon(status == 'filed' || status == 'paid' ? Icons.task_alt : Icons.receipt_long_outlined)),
+                      leading: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (widget.canManage && isOpen(row))
+                          Checkbox(
+                            value: _selectedPeriodIds.contains(row['id']),
+                            onChanged: (checked) => setState(() {
+                              if (checked == true) {
+                                _selectedPeriodIds.add(row['id'] as String);
+                              } else {
+                                _selectedPeriodIds.remove(row['id'] as String);
+                              }
+                            }),
+                          ),
+                        CircleAvatar(child: Icon(status == 'filed' || status == 'paid' ? Icons.task_alt : Icons.receipt_long_outlined)),
+                      ]),
                       title: Text('${clients[row['client_id']]} — ${obligation == null ? '' : (ar ? obligation['name_ar'] : obligation['name_en'])}', style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -666,6 +709,87 @@ class _FilingDialogState extends State<_FilingDialog> {
   );
 
   String _date(DateTime value) => value.toIso8601String().substring(0, 10);
+}
+
+
+class _BulkAssignmentDraft {
+  const _BulkAssignmentDraft({required this.assigneeId, required this.reviewerId});
+  final String assigneeId;
+  final String? reviewerId;
+}
+
+class _BulkAssignmentDialog extends StatefulWidget {
+  const _BulkAssignmentDialog({
+    required this.locale,
+    required this.members,
+    required this.currentMembershipId,
+  });
+  final String locale;
+  final List<Map<String, dynamic>> members;
+  final String currentMembershipId;
+
+  @override
+  State<_BulkAssignmentDialog> createState() => _BulkAssignmentDialogState();
+}
+
+class _BulkAssignmentDialogState extends State<_BulkAssignmentDialog> {
+  late String _assigneeId = widget.members.any((m) => m['membership_id'] == widget.currentMembershipId)
+      ? widget.currentMembershipId
+      : widget.members.first['membership_id'] as String;
+  String? _reviewerId;
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('توزيع فترات الإقرار المحددة', 'Assign selected filing periods')),
+    content: SizedBox(
+      width: 460,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(tr('سيتم تحديث المحاسب المسؤول والمراجع للفترات المحددة فقط.', 'Only the selected periods will have their assignee and reviewer updated.')),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: _assigneeId,
+            decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
+            items: widget.members.map((m) => DropdownMenuItem(
+              value: m['membership_id'] as String,
+              child: Text((m['display_name'] ?? m['email'] ?? '') as String),
+            )).toList(),
+            onChanged: (v) => setState(() {
+              if (v == null) return;
+              _assigneeId = v;
+              if (_reviewerId == v) _reviewerId = null;
+            }),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String?>(
+            initialValue: _reviewerId,
+            decoration: InputDecoration(labelText: tr('المراجع', 'Reviewer')),
+            items: [
+              DropdownMenuItem<String?>(value: null, child: Text(tr('بدون مراجع', 'No reviewer'))),
+              ...widget.members.where((m) => m['membership_id'] != _assigneeId).map((m) => DropdownMenuItem<String?>(
+                value: m['membership_id'] as String,
+                child: Text((m['display_name'] ?? m['email'] ?? '') as String),
+              )),
+            ],
+            onChanged: (v) => setState(() => _reviewerId = v),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _BulkAssignmentDraft(
+          assigneeId: _assigneeId,
+          reviewerId: _reviewerId,
+        )),
+        child: Text(tr('تأكيد التوزيع', 'Confirm assignment')),
+      ),
+    ],
+  );
 }
 
 class _BulkFilingDraft {
