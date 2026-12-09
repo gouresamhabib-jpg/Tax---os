@@ -739,11 +739,14 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              onTap: () => setState(() {
-                                _filingPeriodFilterId = period['id'] as String;
-                                _filingClientFilterId = null;
-                                _selectedIndex = 5;
-                              }),
+                              onTap: () {
+                                Navigator.pop(dialogContext);
+                                setState(() {
+                                  _filingPeriodFilterId = period['id'] as String;
+                                  _filingClientFilterId = null;
+                                  _selectedIndex = 5;
+                                });
+                              },
                               leading: const Icon(Icons.receipt_long_outlined),
                               title: Text(
                                 obligationNames[obligationIdByClientLink[period['client_tax_obligation_id']]] ??
@@ -768,10 +771,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              onTap: () => setState(() {
-                                _selectedTaskId = task['id'] as String;
-                                _selectedIndex = 2;
-                              }),
+                              onTap: () {
+                                Navigator.pop(dialogContext);
+                                setState(() {
+                                  _selectedTaskId = task['id'] as String;
+                                  _selectedIndex = 2;
+                                });
+                              },
                               leading: const Icon(Icons.task_alt_outlined),
                               title: Text(task['title'] as String),
                               subtitle: Text([
@@ -1563,8 +1569,9 @@ class _TasksPanelState extends State<_TasksPanel> {
                 final progressCount = tasks.where((t) => t['status'] == 'in_progress').length;
                 final completedCount = tasks.where((t) => t['status'] == 'completed').length;
                 final reviewCount = tasks.where((t) => t['status'] == 'ready_for_review').length;
-                final visibleTasks = tasks.where((t) => _matchesFilter(t, today)).where((task) =>
-                  widget.selectedTaskId == null || task['id'] == widget.selectedTaskId
+                final visibleTasks = tasks.where((task) => widget.selectedTaskId != null
+                  ? task['id'] == widget.selectedTaskId
+                  : _matchesFilter(task, today)
                 ).toList();
 
                 final groupedTasks = <String, List<Map<String, dynamic>>>{};
