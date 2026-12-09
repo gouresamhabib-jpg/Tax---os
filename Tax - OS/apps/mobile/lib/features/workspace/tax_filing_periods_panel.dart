@@ -371,14 +371,17 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       final dueSoonCount = allRows.where(isDueSoon).length;
       final unassignedCount = allRows.where((p) => isOpen(p) && p['assignee_membership_id'] == null).length;
       final noDueDateCount = allRows.where((p) => isOpen(p) && p['due_date'] == null).length;
-      final rows = allRows.where((p) => switch (_viewFilter) {
-        'overdue' => isOverdue(p),
-        'due_soon' => isDueSoon(p),
-        'unassigned' => isOpen(p) && p['assignee_membership_id'] == null,
-        'no_due_date' => isOpen(p) && p['due_date'] == null,
-        'open' => isOpen(p),
-        _ => true,
-      }).toList();
+      final rows = allRows.where((p) => widget.filterPeriodId != null
+        ? true
+        : switch (_viewFilter) {
+            'overdue' => isOverdue(p),
+            'due_soon' => isDueSoon(p),
+            'unassigned' => isOpen(p) && p['assignee_membership_id'] == null,
+            'no_due_date' => isOpen(p) && p['due_date'] == null,
+            'open' => isOpen(p),
+            _ => true,
+          }
+      ).toList();
       final counts = {for (final s in _statuses) s: allRows.where((x) => x['status'] == s).length};
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
