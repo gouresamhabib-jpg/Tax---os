@@ -73,7 +73,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
     );
     final workItems = await _db
         .from('work_items')
-        .select('id, title, tax_filing_period_id')
+        .select('id, title, status, assignee_membership_id, tax_filing_period_id')
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null);
     return _FilingData(
@@ -138,6 +138,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
         clientObligations: eligible,
         members: data.members,
         periods: data.periods,
+        workItems: data.workItems,
         currentMembershipId: widget.membershipId,
       ),
     );
@@ -164,10 +165,16 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
     final rows = <Map<String, dynamic>>[];
     final workload = <String, int>{
       for (final member in data.members)
-        member['membership_id'] as String: data.periods.where((period) =>
-          period['assignee_membership_id'] == member['membership_id'] &&
-          !{'filed', 'paid', 'closed'}.contains(period['status'])
-        ).length,
+        member['membership_id'] as String:
+          data.periods.where((period) =>
+            period['assignee_membership_id'] == member['membership_id'] &&
+            !{'filed', 'paid', 'closed'}.contains(period['status'])
+          ).length +
+          data.workItems.where((task) =>
+            task['assignee_membership_id'] == member['membership_id'] &&
+            task['tax_filing_period_id'] == null &&
+            !{'completed', 'cancelled'}.contains(task['status'])
+          ).length,
     };
     final eligibleAssignees = data.members.where((member) =>
       member['membership_id'] != draft.reviewerId
@@ -231,10 +238,10 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       widget.onRefreshWorkspace();
       _message(tr(
         draft.autoDistribute
-          ? 'تم إنشاء ${rows.length} فترة وتوزيعها تلقائيًا حسب أقل عدد من الفترات المفتوحة لكل محاسب. تم تخطي ${skipped} فترة موجودة.'
+          ? 'تم إنشاء ${rows.length} فترة وتوزيعها تلقائيًا حسب إجمالي الإقرارات والمهام المفتوحة لكل محاسب. تم تخطي ${skipped} فترة موجودة.'
           : 'تم إنشاء ${rows.length} فترة إقرار. تم تخطي ${skipped} فترة موجودة مسبقًا.',
         draft.autoDistribute
-          ? 'Created ${rows.length} periods and automatically balanced assignments by each accountant open filing-period count. Skipped ${skipped} existing periods.'
+          ? 'Created ${rows.length} periods and automatically balanced assignments by each accountant total open filings and tasks. Skipped ${skipped} existing periods.'
           : 'Created ${rows.length} filing periods; skipped ${skipped} existing periods.'
       ));
     } on PostgrestException catch (e) {
@@ -833,9 +840,9 @@ class _BulkFilingDraft {
 }
 
 class _BulkFilingDialog extends StatefulWidget {
-  const _BulkFilingDialog({required this.locale, required this.catalogue, required this.clientObligations, required this.members, required this.periods, required this.currentMembershipId});
+  const _BulkFilingDialog({required this.locale, required this.catalogue, required this.clientObligations, required this.members, required this.periods, required this.workItems, required this.currentMembershipId});
   final String locale;
-  final List<Map<String, dynamic>> catalogue, clientObligations, members, periods;
+  final List<Map<String, dynamic>> catalogue, clientObligations, members, periods, workItems;
   final String currentMembershipId;
   @override
   State<_BulkFilingDialog> createState() => _BulkFilingDialogState();
@@ -882,7 +889,7 @@ class _BulkFilingDialogState extends State<_BulkFilingDialog> {
         value: _autoDistribute,
         onChanged: (value) => setState(() => _autoDistribute = value == true),
         title: Text(tr('توزيع تلقائي حسب ضغط العمل', 'Automatically balance workload')),
-        subtitle: Text(tr('يوزع الفترات الجديدة على المحاسبين الأقل في عدد فترات الإقرار المفتوحة حاليًا.', 'New periods go to accountants with the fewest currently open filing periods.')),
+        subtitle: Text(tr('يوزع الفترات الجديدة على الأقل تحميلًا، مع احتساب فترات الإقرار والمهام المفتوحة غير المرتبطة بإقرار.', 'New periods go to the least-loaded accountants, counting open filing periods and other open tasks.')),
         controlAffinity: ListTileControlAffinity.leading,
       ),
       if (!_autoDistribute) ...[
@@ -899,7 +906,7 @@ class _BulkFilingDialogState extends State<_BulkFilingDialog> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Text(
-            tr('عبء العمل الحالي (الفترات المفتوحة)', 'Current workload (open filing periods)'),
+            tr('عبء العمل الحالي (الإقرارات والمهام المفتوحة)', 'Current workload (open filings and tasks)'),
             style: Theme.of(context).textTheme.labelMedium,
           ),
         ),
@@ -910,6 +917,10 @@ class _BulkFilingDialogState extends State<_BulkFilingDialog> {
             final count = widget.periods.where((p) =>
               p['assignee_membership_id'] == id &&
               !{'filed', 'paid', 'closed'}.contains(p['status'])
+            ).length + widget.workItems.where((task) =>
+              task['assignee_membership_id'] == id &&
+              task['tax_filing_period_id'] == null &&
+              !{'completed', 'cancelled'}.contains(task['status'])
             ).length;
             return Align(
               alignment: AlignmentDirectional.centerStart,
