@@ -1415,22 +1415,17 @@ class _ClientsPanel extends StatelessWidget {
                         if ((clients[i]['commercial_register_number'] as String?)?.isNotEmpty == true) tr('س.ت: ', 'CR: ') + (clients[i]['commercial_register_number'] as String),
                         if ((clients[i]['phone'] as String?)?.isNotEmpty == true) clients[i]['phone'] as String,
                       ].join(' • ')),
-                      trailing: PopupMenuButton<String>(
-                        enabled: canManage && members.isNotEmpty,
-                        tooltip: tr('تغيير المسؤول', 'Change responsible accountant'),
-                        onSelected: (memberId) => onAssign(clients[i]['id'] as String, memberId),
-                        itemBuilder: (_) => members.map((m) => PopupMenuItem<String>(
-                          value: m['membership_id'] as String,
-                          child: Text(m['display_name'] as String),
-                        )).toList(),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
-                          child: Text(
-                            tr('المسؤولون: ', 'Assigned: ') + (() { final assignedNames = (((clients[i]['responsible_membership_ids'] as List?) ?? []).map((id) => memberNames[id] ?? '').where((v) => v.isNotEmpty).join('، ')); return assignedNames.isEmpty ? tr('غير محدد', 'Unassigned') : assignedNames; })(),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
+                      trailing: canManage && members.isNotEmpty
+                          ? PopupMenuButton<String>(
+                              tooltip: tr('تغيير المسؤول', 'Change responsible accountant'),
+                              onSelected: (memberId) => onAssign(clients[i]['id'] as String, memberId),
+                              itemBuilder: (_) => members.map((m) => PopupMenuItem<String>(
+                                value: m['membership_id'] as String,
+                                child: Text(m['display_name'] as String),
+                              )).toList(),
+                              icon: const Icon(Icons.more_vert),
+                            )
+                          : const Icon(Icons.chevron_right),
                     ),
                   ],
                 ],
