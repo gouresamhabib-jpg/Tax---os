@@ -1143,7 +1143,15 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             if (!mounted) return;
                             Navigator.of(dialogContext).pop();
                             final isFilingNotification = notificationType.startsWith('filing_');
-                            setState(() => _selectedIndex = isFilingNotification ? 5 : 2);
+                            setState(() {
+                              if (isFilingNotification) {
+                                _filingPeriodFilterId = row['entity_id'] as String?;
+                                _filingClientFilterId = null;
+                                _selectedIndex = 5;
+                              } else {
+                                _selectedIndex = 2;
+                              }
+                            });
                             _refresh();
                           } on PostgrestException catch (error) {
                             if (mounted) _showMessage(error.message, isError: true);
