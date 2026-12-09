@@ -137,6 +137,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
         catalogue: data.catalogue,
         clientObligations: eligible,
         members: data.members,
+        periods: data.periods,
         currentMembershipId: widget.membershipId,
       ),
     );
@@ -161,6 +162,20 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       '${p['client_tax_obligation_id']}|${p['period_start']}|${p['period_end']}',
     ).toSet();
     final rows = <Map<String, dynamic>>[];
+    final workload = <String, int>{
+      for (final member in data.members)
+        member['membership_id'] as String: data.periods.where((period) =>
+          period['assignee_membership_id'] == member['membership_id'] &&
+          !{'filed', 'paid', 'closed'}.contains(period['status'])
+        ).length,
+    };
+    final eligibleAssignees = data.members.where((member) =>
+      member['membership_id'] != draft.reviewerId
+    ).toList();
+    if (draft.autoDistribute && eligibleAssignees.isEmpty) {
+      _message(tr('لا يوجد محاسب متاح للتوزيع بعد استبعاد المراجع.', 'No eligible accountant remains after excluding the reviewer.'), error: true);
+      return;
+    }
     var skipped = 0;
     for (final link in links) {
       for (var i = 0; i < periodCount; i++) {
@@ -179,6 +194,14 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
           skipped++;
           continue;
         }
+        var assigneeId = draft.assigneeId;
+        if (draft.autoDistribute) {
+          eligibleAssignees.sort((a, b) =>
+            (workload[a['membership_id']] ?? 0).compareTo(workload[b['membership_id']] ?? 0)
+          );
+          assigneeId = eligibleAssignees.first['membership_id'] as String;
+          workload[assigneeId] = (workload[assigneeId] ?? 0) + 1;
+        }
         rows.add({
           'firm_id': widget.firmId,
           'client_id': link['client_id'],
@@ -186,7 +209,7 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
           'period_start': _date(start),
           'period_end': _date(end),
           'due_date': null,
-          'assignee_membership_id': draft.assigneeId,
+          'assignee_membership_id': assigneeId,
           'reviewer_membership_id': draft.reviewerId,
           'notes': draft.notes.trim().isEmpty ? null : draft.notes.trim(),
           'created_by_membership_id': widget.membershipId,
@@ -206,7 +229,14 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
       }
       await _refresh();
       widget.onRefreshWorkspace();
-      _message(tr('تم إنشاء ${rows.length} فترة إقرار. تم تخطي ${skipped} فترة موجودة مسبقًا. مواعيد الاستحقاق تُضاف يدويًا.', 'Created ${rows.length} filing periods; skipped ${skipped} existing periods. Due dates must be entered manually.'));
+      _message(tr(
+        draft.autoDistribute
+          ? 'تم إنشاء ${rows.length} فترة وتوزيعها تلقائيًا حسب أقل عدد من الفترات المفتوحة لكل محاسب. تم تخطي ${skipped} فترة موجودة.'
+          : 'تم إنشاء ${rows.length} فترة إقرار. تم تخطي ${skipped} فترة موجودة مسبقًا.',
+        draft.autoDistribute
+          ? 'Created ${rows.length} periods and automatically balanced assignments by each accountant open filing-period count. Skipped ${skipped} existing periods.'
+          : 'Created ${rows.length} filing periods; skipped ${skipped} existing periods.'
+      ));
     } on PostgrestException catch (e) {
       _message(e.code == '23505'
         ? tr('حدث تعارض بسبب وجود فترة مكررة. حدّث القائمة وحاول مرة أخرى.', 'A duplicate period was detected. Refresh and try again.')
@@ -793,18 +823,19 @@ class _BulkAssignmentDialogState extends State<_BulkAssignmentDialog> {
 }
 
 class _BulkFilingDraft {
-  const _BulkFilingDraft({required this.obligationId, required this.year, required this.assigneeId, required this.reviewerId, required this.notes});
+  const _BulkFilingDraft({required this.obligationId, required this.year, required this.assigneeId, required this.reviewerId, required this.notes, required this.autoDistribute});
   final String obligationId;
   final int year;
   final String assigneeId;
   final String? reviewerId;
   final String notes;
+  final bool autoDistribute;
 }
 
 class _BulkFilingDialog extends StatefulWidget {
-  const _BulkFilingDialog({required this.locale, required this.catalogue, required this.clientObligations, required this.members, required this.currentMembershipId});
+  const _BulkFilingDialog({required this.locale, required this.catalogue, required this.clientObligations, required this.members, required this.periods, required this.currentMembershipId});
   final String locale;
-  final List<Map<String, dynamic>> catalogue, clientObligations, members;
+  final List<Map<String, dynamic>> catalogue, clientObligations, members, periods;
   final String currentMembershipId;
   @override
   State<_BulkFilingDialog> createState() => _BulkFilingDialogState();
@@ -814,8 +845,11 @@ class _BulkFilingDialogState extends State<_BulkFilingDialog> {
   late final _available = widget.catalogue.where((o) => widget.clientObligations.any((l) => l['obligation_id'] == o['id'])).toList();
   late String? _obligationId = _available.isEmpty ? null : _available.first['id'] as String;
   late int _year = DateTime.now().year;
-  late String _assigneeId = widget.currentMembershipId;
+  late String _assigneeId = widget.members.any((m) => m['membership_id'] == widget.currentMembershipId)
+      ? widget.currentMembershipId
+      : widget.members.first['membership_id'] as String;
   String? _reviewerId;
+  bool _autoDistribute = true;
   final _notes = TextEditingController();
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -843,12 +877,46 @@ class _BulkFilingDialogState extends State<_BulkFilingDialog> {
         onChanged: (v) => setState(() { if (v != null) _year = v; }),
       ),
       const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
-        initialValue: _assigneeId,
-        decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
-        items: widget.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String))).toList(),
-        onChanged: (v) => setState(() { if (v != null) { _assigneeId = v; if (_reviewerId == v) _reviewerId = null; } }),
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _autoDistribute,
+        onChanged: (value) => setState(() => _autoDistribute = value == true),
+        title: Text(tr('توزيع تلقائي حسب ضغط العمل', 'Automatically balance workload')),
+        subtitle: Text(tr('يوزع الفترات الجديدة على المحاسبين الأقل في عدد فترات الإقرار المفتوحة حاليًا.', 'New periods go to accountants with the fewest currently open filing periods.')),
+        controlAffinity: ListTileControlAffinity.leading,
       ),
+      if (!_autoDistribute) ...[
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: _assigneeId,
+          decoration: InputDecoration(labelText: tr('المحاسب المسؤول', 'Assigned accountant')),
+          items: widget.members.map((m) => DropdownMenuItem(value: m['membership_id'] as String, child: Text((m['display_name'] ?? m['email'] ?? '') as String))).toList(),
+          onChanged: (v) => setState(() { if (v != null) { _assigneeId = v; if (_reviewerId == v) _reviewerId = null; } }),
+        ),
+      ],
+      const SizedBox(height: 12),
+      if (_autoDistribute) ...[
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            tr('عبء العمل الحالي (الفترات المفتوحة)', 'Current workload (open filing periods)'),
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
+        const SizedBox(height: 4),
+        for (final member in widget.members.where((m) => m['membership_id'] != _reviewerId))
+          Builder(builder: (context) {
+            final id = member['membership_id'];
+            final count = widget.periods.where((p) =>
+              p['assignee_membership_id'] == id &&
+              !{'filed', 'paid', 'closed'}.contains(p['status'])
+            ).length;
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('• ${member['display_name'] ?? member['email']}: $count'),
+            );
+          }),
+      ],
       const SizedBox(height: 12),
       DropdownButtonFormField<String?>(
         initialValue: _reviewerId,
@@ -863,7 +931,7 @@ class _BulkFilingDialogState extends State<_BulkFilingDialog> {
     ]))),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
-      FilledButton(onPressed: _obligationId == null || _clientCount(_obligationId) == 0 ? null : () => Navigator.pop(context, _BulkFilingDraft(obligationId: _obligationId!, year: _year, assigneeId: _assigneeId, reviewerId: _reviewerId, notes: _notes.text)), child: Text(tr('إنشاء الفترات', 'Create periods'))),
+      FilledButton(onPressed: _obligationId == null || _clientCount(_obligationId) == 0 || (_autoDistribute && widget.members.where((m) => m['membership_id'] != _reviewerId).isEmpty) ? null : () => Navigator.pop(context, _BulkFilingDraft(obligationId: _obligationId!, year: _year, assigneeId: _assigneeId, reviewerId: _reviewerId, notes: _notes.text, autoDistribute: _autoDistribute)), child: Text(tr('إنشاء الفترات', 'Create periods'))),
     ],
   );
 }
