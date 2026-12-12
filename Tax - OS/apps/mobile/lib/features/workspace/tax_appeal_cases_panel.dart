@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_environment.dart';
@@ -263,7 +263,7 @@ class _AppealCaseEditorState extends State<_AppealCaseEditor> {
     if (value != null) setState(() => _caseDate = value);
   }
 
-  Widget _field(String key, String label, {int lines = 1, bool required = false}) =>
+  Widget _field(String key, String label, {int lines = 1}) =>
     Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
       controller: _c[key], maxLines: lines,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
@@ -284,7 +284,7 @@ class _AppealCaseEditorState extends State<_AppealCaseEditor> {
       )),
       const SizedBox(height: 10),
       DropdownButtonFormField<String>(
-        value: _outcome,
+        initialValue: _outcome,
         decoration: InputDecoration(labelText: tr('نتيجة الطعن', 'Case outcome'), border: const OutlineInputBorder()),
         items: [
           DropdownMenuItem(value: null, child: Text(tr('غير محدد', 'Not specified'))),
