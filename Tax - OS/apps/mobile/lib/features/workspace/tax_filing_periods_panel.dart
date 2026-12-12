@@ -265,11 +265,16 @@ class _TaxFilingPeriodsPanelState extends State<TaxFilingPeriodsPanel> {
     );
     if (draft == null) return;
     try {
-      await _db.from('tax_filing_periods').update({
+      final changes = <String, dynamic>{
         'assignee_membership_id': draft.assigneeId,
         'reviewer_membership_id': draft.reviewerId,
         'updated_by_membership_id': widget.membershipId,
-      }).eq('firm_id', widget.firmId).inFilter('id', selectedIds);
+      };
+      if (draft.updateDueDate && draft.dueDate != null) {
+        changes['due_date'] = _date(draft.dueDate!);
+      }
+      await _db.from('tax_filing_periods').update(changes)
+          .eq('firm_id', widget.firmId).inFilter('id', selectedIds);
       setState(() => _selectedPeriodIds.clear());
       await _refresh();
       widget.onRefreshWorkspace();
@@ -753,9 +758,16 @@ class _FilingDialogState extends State<_FilingDialog> {
 
 
 class _BulkAssignmentDraft {
-  const _BulkAssignmentDraft({required this.assigneeId, required this.reviewerId});
+  const _BulkAssignmentDraft({
+    required this.assigneeId,
+    required this.reviewerId,
+    required this.updateDueDate,
+    required this.dueDate,
+  });
   final String assigneeId;
   final String? reviewerId;
+  final bool updateDueDate;
+  final DateTime? dueDate;
 }
 
 class _BulkAssignmentDialog extends StatefulWidget {
@@ -777,8 +789,20 @@ class _BulkAssignmentDialogState extends State<_BulkAssignmentDialog> {
       ? widget.currentMembershipId
       : widget.members.first['membership_id'] as String;
   String? _reviewerId;
+  bool _updateDueDate = false;
+  DateTime? _dueDate;
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
+
+  Future<void> _pickDueDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _dueDate ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (selected != null) setState(() => _dueDate = selected);
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -816,15 +840,40 @@ class _BulkAssignmentDialogState extends State<_BulkAssignmentDialog> {
             ],
             onChanged: (v) => setState(() => _reviewerId = v),
           ),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _updateDueDate,
+            onChanged: (v) => setState(() {
+              _updateDueDate = v == true;
+              if (!_updateDueDate) _dueDate = null;
+            }),
+            title: Text(tr('توحيد موعد الاستحقاق للفترات المحددة', 'Set one due date for selected periods')),
+            subtitle: Text(tr('اختياري — لن تتغير المواعيد الحالية إذا لم تفعّل هذا الاختيار.', 'Optional — existing due dates stay unchanged unless enabled.')),
+            controlAffinity: ListTileControlAffinity.leading,
+          ),
+          if (_updateDueDate)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                onPressed: _pickDueDate,
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: Text(_dueDate == null
+                    ? tr('اختيار موعد الاستحقاق', 'Choose due date')
+                    : tr('موعد الاستحقاق: ', 'Due date: ') + _date(_dueDate!)),
+              ),
+            ),
         ],
       ),
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
       FilledButton(
-        onPressed: () => Navigator.pop(context, _BulkAssignmentDraft(
+        onPressed: _updateDueDate && _dueDate == null ? null : () => Navigator.pop(context, _BulkAssignmentDraft(
           assigneeId: _assigneeId,
           reviewerId: _reviewerId,
+          updateDueDate: _updateDueDate,
+          dueDate: _dueDate,
         )),
         child: Text(tr('تأكيد التوزيع', 'Confirm assignment')),
       ),
