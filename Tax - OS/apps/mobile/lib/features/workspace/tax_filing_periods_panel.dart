@@ -860,7 +860,7 @@ class _BulkAssignmentDialogState extends State<_BulkAssignmentDialog> {
                 icon: const Icon(Icons.calendar_month_outlined),
                 label: Text(_dueDate == null
                     ? tr('اختيار موعد الاستحقاق', 'Choose due date')
-                    : tr('موعد الاستحقاق: ', 'Due date: ') + _date(_dueDate!)),
+                    : tr('موعد الاستحقاق: ', 'Due date: ') + _dueDate!.toIso8601String().substring(0, 10)),
               ),
             ),
         ],
