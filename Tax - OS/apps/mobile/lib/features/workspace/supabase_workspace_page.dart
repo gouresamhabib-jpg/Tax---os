@@ -16,6 +16,7 @@ import 'office_dashboard_panel.dart';
 import 'office_calendar_panel.dart';
 import 'tax_appeal_cases_panel.dart';
 import 'tax_knowledge_center_panel.dart';
+import 'tax_import_review_panel.dart';
 import 'client_engagements_panel.dart';
 import 'engagement_reports_panel.dart';
 import '../team/team_management_panel.dart';
@@ -239,6 +240,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.calendar_month_outlined), label: tr('التقويم', 'Calendar')),
       NavigationDestination(icon: const Icon(Icons.gavel_outlined), label: tr('مكتبة الطعون', 'Appeal cases')),
       NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr('مركز الأبحاث', 'Research center')),
+      NavigationDestination(icon: const Icon(Icons.cloud_download_outlined), label: tr('مصادر الاستيراد', 'Source imports')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -465,6 +467,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                 ),
                 TaxKnowledgeCenterPanel(
                   key: ValueKey('tax-knowledge-$_refreshNonce'),
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  membershipId: widget.membershipId,
+                  canManage: _canManage,
+                ),
+                TaxImportReviewPanel(
+                  key: ValueKey('tax-imports-$_refreshNonce'),
                   locale: widget.locale,
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
