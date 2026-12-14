@@ -39,6 +39,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
         'firm_id':widget.firmId,'client_id':d.client,'engagement_type':d.type,'title':d.title,
         'reference_number':_nil(d.reference),'tax_year':_nil(d.year),'status':d.status,
         'start_date':_date(d.start),'due_date':d.due==null?null:_date(d.due!),
+        'completed_at':d.status=='completed'?_date(DateTime.now()):null,
         'assignee_membership_id':d.assignee,'reviewer_membership_id':d.reviewer,
         'scope':_nil(d.scope),'description':_nil(d.description),'notes':_nil(d.notes),
         'created_by_membership_id':widget.membershipId,'updated_by_membership_id':widget.membershipId
