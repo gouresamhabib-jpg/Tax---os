@@ -58,11 +58,33 @@ Deno.serve(async (req: Request) => {
     if (!root) return new Response(JSON.stringify({ error: "Source URL is not allowlisted" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
     const pageUrls = new Map<string, string>([[root.href, source.source_name]]);
     const fetchHtml = async (u: string) => {
-      const response = await fetch(u, { headers: { "User-Agent": "TaxOS Official Source Monitor/1.0", "Accept": "text/html,application/xhtml+xml" }, signal: AbortSignal.timeout(12000) });
-      if (!response.ok) throw new Error("HTTP " + response.status + " for " + u);
+      let current = allowedUrl(u, root.href);
+      if (!current) throw new Error("Page URL is outside the approved official domain");
+      let response: Response | null = null;
+      for (let hop = 0; hop <= 4; hop++) {
+        response = await fetch(current.href, {
+          redirect: "manual",
+          headers: { "User-Agent": "TaxOS Official Source Monitor/1.0", "Accept": "text/html,application/xhtml+xml" },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get("location");
+          if (!location || hop === 4) throw new Error("Invalid or excessive redirect from official source");
+          const next = allowedUrl(location, current.href);
+          if (!next) throw new Error("Official source redirected outside the approved ETA domain");
+          current = next;
+          continue;
+        }
+        break;
+      }
+      if (!response || !response.ok) throw new Error("HTTP " + (response?.status ?? "unknown") + " for " + u);
       const type = response.headers.get("content-type") ?? "";
       if (!type.includes("text/html") && !type.includes("application/xhtml")) return "";
-      return await response.text();
+      const declaredLength = Number(response.headers.get("content-length") ?? "0");
+      if (declaredLength > 3 * 1024 * 1024) throw new Error("HTML page exceeds the 3 MB scan limit");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > 3 * 1024 * 1024) throw new Error("HTML page exceeds the 3 MB scan limit");
+      return new TextDecoder("utf-8").decode(bytes);
     };
     const rootHtml = await fetchHtml(root.href);
     const linkPattern = /<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
