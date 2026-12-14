@@ -476,7 +476,7 @@ class _AppealCaseDetails extends StatelessWidget {
         children: [for (final entry in fields.entries) if ((entry.value ?? '').trim().isNotEmpty) ...[
           Text(entry.key, style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 3), SelectableText(entry.value!), const SizedBox(height: 12),
-        ]],
+        ],
         const Divider(height: 26),
         Row(children: [
           Expanded(child: Text(tr('المستندات والمرفقات', 'Documents and attachments'),
