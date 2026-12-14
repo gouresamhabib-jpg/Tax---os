@@ -36,19 +36,20 @@ class _EngagementReportsPanelState extends State<EngagementReportsPanel> {
   }
 
   Future<_ReportData> _load() async {
-    final results = await Future.wait([
-      _db.from('client_engagements')
-          .select('id,client_id,title,engagement_type,status,start_date,due_date,assignee_membership_id,reviewer_membership_id')
-          .eq('firm_id', widget.firmId)
-          .order('due_date'),
-      _db.from('clients').select('id,display_name')
-          .eq('firm_id', widget.firmId).isFilter('archived_at', null),
-      _db.rpc('list_firm_members', params: {'p_firm_id': widget.firmId}),
-    ]);
+    final engagements = await _db.from('client_engagements')
+        .select('id,client_id,title,engagement_type,status,start_date,due_date,assignee_membership_id,reviewer_membership_id')
+        .eq('firm_id', widget.firmId)
+        .order('due_date');
+    final clients = await _db.from('clients').select('id,display_name')
+        .eq('firm_id', widget.firmId).isFilter('archived_at', null);
+    final members = await _db.rpc(
+      'list_firm_members',
+      params: {'p_firm_id': widget.firmId},
+    );
     return _ReportData(
-      List<Map<String, dynamic>>.from(results[0] as List),
-      List<Map<String, dynamic>>.from(results[1] as List),
-      List<Map<String, dynamic>>.from(results[2] as List),
+      List<Map<String, dynamic>>.from(engagements),
+      List<Map<String, dynamic>>.from(clients),
+      List<Map<String, dynamic>>.from(members as List),
     );
   }
 
