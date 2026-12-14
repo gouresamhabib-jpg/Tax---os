@@ -266,7 +266,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         ]),
         const SizedBox(height: 16),
         DropdownButtonFormField<String>(
-          value: _selectedTypeId,
+          initialValue: _selectedTypeId,
           decoration: InputDecoration(labelText: tr('نوع الضريبة','Tax type'), border: const OutlineInputBorder()),
           items: _types.map((type) => DropdownMenuItem<String>(
             value: type['id'] as String,
