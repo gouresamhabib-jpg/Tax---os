@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'tax_appeal_cases_panel.dart';
+
 import '../../core/config/app_environment.dart';
 
 class TaxKnowledgeCenterPanel extends StatefulWidget {
@@ -29,6 +31,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   List<Map<String, dynamic>> _links = [];
   String? _selectedTypeId;
   String _category = 'all';
+  String _activeTool = 'laws';
   bool _loading = true;
   String? _error;
 
@@ -252,6 +255,15 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       Text(tr('تعذر تحميل مركز الأبحاث.','Could not load the research center.')),
       TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('إعادة المحاولة','Retry'))),
     ]));
+    if (_activeTool == 'precedents') {
+      return Column(children: [
+        Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+          Expanded(child: Text(tr('حالات المثل والسوابق — مركز الأبحاث','Similar cases & precedents — Research center'), style: Theme.of(context).textTheme.titleMedium)),
+          TextButton.icon(onPressed: () => setState(() => _activeTool = 'laws'), icon: const Icon(Icons.arrow_back), label: Text(tr('العودة للمكتبة','Back to library'))),
+        ])),
+        Expanded(child: TaxAppealCasesPanel(locale: widget.locale, firmId: widget.firmId, membershipId: widget.membershipId, canManage: widget.canManage)),
+      ]);
+    }
     final docs = _visibleDocuments;
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -274,6 +286,20 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           )).toList(),
           onChanged: (value) => setState(() => _selectedTypeId = value),
         ),
+        const SizedBox(height: 14),
+        Text(tr('الأقسام الستة داخل كل نوع ضريبة','Six tools within each tax type'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final tool in [
+            ('laws', 'مكتبة القوانين واللوائح'),
+            ('instructions', 'التعليمات التنفيذية والمنشورات'),
+            ('articles', 'مواد القانون وتعديلاتها'),
+            ('search', 'البحث الذكي'),
+            ('precedents', 'حالات المثل والسوابق'),
+            ('memo', 'مساعد إعداد المذكرات'),
+          ])
+            SizedBox(width: 220, child: Card(color: _activeTool == tool.$1 ? Theme.of(context).colorScheme.secondaryContainer : null, child: InkWell(onTap: () => setState(() => _activeTool = tool.$1), child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [Expanded(child: Text(tool.$2, style: const TextStyle(fontWeight: FontWeight.w600))), if (_activeTool == tool.$1) const Icon(Icons.check_circle, size: 18)]))))),
+        ]),
         const SizedBox(height: 10),
         TextField(
           controller: _search,
@@ -293,6 +319,9 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
               ChoiceChip(label: Text(entry.value), selected: _category == entry.key, onSelected: (_) => setState(() => _category = entry.key)),
         ]),
         const SizedBox(height: 8),
+        if (_activeTool == 'memo') Padding(padding: const EdgeInsets.all(12), child: Text(tr('مساعد إعداد المذكرات: سيُبنى على وقائع الحالة والمصادر القانونية والسوابق المرتبطة. هذه المرحلة تعرض هيكل الأقسام فقط؛ لم يتم تفعيل توليد المذكرات آليًا بعد.','Memo assistant: drafting will use case facts, legal sources and linked precedents. This stage exposes the section; automated drafting is not enabled yet.'))),
+        if (_activeTool == 'articles') Padding(padding: const EdgeInsets.all(12), child: Text(tr('مواد القانون وتعديلاتها: افتح أي مصدر تشريعي لإضافة المواد وتحديد فترات سريان كل إصدار.','Articles & amendments: open a legal source to add articles and define each version validity period.'))),
+        if (_activeTool == 'search') Padding(padding: const EdgeInsets.all(8), child: Text(tr('البحث الحالي نصي في العناوين والأرقام والملخصات، وليس بحثًا دلاليًا بالذكاء الاصطناعي.','Current search is text-based across titles, numbers and summaries, not semantic AI search.'))),
         Expanded(child: docs.isEmpty
           ? Center(child: Text(tr('لا توجد مصادر مسجلة لهذا النوع من الضرائب. أضف أول قانون أو تعليمات.','No sources recorded for this tax type yet. Add the first law or instruction.')))
           : ListView.separated(
