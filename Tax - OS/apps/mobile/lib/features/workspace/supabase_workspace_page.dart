@@ -16,6 +16,7 @@ import 'office_dashboard_panel.dart';
 import 'office_calendar_panel.dart';
 import 'tax_appeal_cases_panel.dart';
 import 'client_engagements_panel.dart';
+import 'engagement_reports_panel.dart';
 import '../team/team_management_panel.dart';
 
 class SupabaseWorkspacePage extends StatefulWidget {
@@ -382,16 +383,18 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   }),
                 ),
                 DefaultTabController(
-                  length: 3,
+                  length: 4,
                   child: Column(
                     children: [
                       Material(
                         color: Theme.of(context).colorScheme.surface,
                         child: TabBar(
+                          isScrollable: true,
                           tabs: [
                             Tab(text: tr('تقارير العملاء', 'Client reports')),
                             Tab(text: tr('أداء الموظفين', 'Employee performance')),
                             Tab(text: tr('إنتاجية المكتب', 'Office productivity')),
+                            Tab(text: tr('ملفات الأعمال', 'Engagements')),
                           ],
                         ),
                       ),
@@ -422,6 +425,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                               tasksFuture: _tasksFuture,
                               clientsFuture: _clientsFuture,
                               membersFuture: _membersFuture,
+                            ),
+                            EngagementReportsPanel(
+                              key: ValueKey('engagement-reports-$_refreshNonce'),
+                              locale: widget.locale,
+                              firmId: widget.firmId,
+                              membershipId: widget.membershipId,
+                              canManage: _canManage,
                             ),
                           ],
                         ),
