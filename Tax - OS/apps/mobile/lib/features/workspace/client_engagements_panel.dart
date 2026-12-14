@@ -150,24 +150,36 @@ class _FormState extends State<_Form>{
   late final _scope=TextEditingController(text:widget.row?['scope'] as String? ?? '');
   late final _desc=TextEditingController(text:widget.row?['description'] as String? ?? '');
   late final _notes=TextEditingController(text:widget.row?['notes'] as String? ?? '');
-  late String _client=widget.row?['client_id'] as String? ?? widget.data.clients.first['id'] as String;
-  late String _type=widget.row?['engagement_type'] as String? ?? 'tax_audit';
-  late String _status=widget.row?['status'] as String? ?? 'new';
-  late String? _assignee=widget.row?['assignee_membership_id'] as String?;
-  late String? _reviewer=widget.row?['reviewer_membership_id'] as String?;
-  late DateTime _start=DateTime.tryParse(widget.row?['start_date']?.toString()??'')??DateTime.now();
-  DateTime? _due=DateTime.tryParse(widget.row?['due_date']?.toString()??'');
+  late String _client;
+  late String _type;
+  late String _status;
+  String? _assignee;
+  String? _reviewer;
+  late DateTime _start;
+  DateTime? _due;
+
+  @override
+  void initState() {
+    super.initState();
+    _client = widget.row?['client_id'] as String? ?? widget.data.clients.first['id'] as String;
+    _type = widget.row?['engagement_type'] as String? ?? 'tax_audit';
+    _status = widget.row?['status'] as String? ?? 'new';
+    _assignee = widget.row?['assignee_membership_id'] as String?;
+    _reviewer = widget.row?['reviewer_membership_id'] as String?;
+    _start = DateTime.tryParse(widget.row?['start_date']?.toString() ?? '') ?? DateTime.now();
+    _due = DateTime.tryParse(widget.row?['due_date']?.toString() ?? '');
+  }
   bool get ar=>widget.locale=='ar';String tr(String a,String e)=>ar?a:e;
   @override void dispose(){for(final x in [_title,_ref,_year,_scope,_desc,_notes]){x.dispose();}super.dispose();}
   @override Widget build(BuildContext context)=>AlertDialog(
     title:Text(tr(widget.row==null?'فتح ملف عمل جديد':'تعديل ملف العمل',widget.row==null?'New engagement':'Edit engagement')),
     content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(initialValue:_client,decoration:InputDecoration(labelText:tr('العميل','Client')),items:widget.data.clients.map((x)=>DropdownMenuItem(value:x['id'] as String,child:Text(x['display_name'] as String))).toList(),onChanged:(v)=>setState(()=>_client=v??_client)),
-      DropdownButtonFormField<String>(initialValue:_type,decoration:InputDecoration(labelText:tr('نوع الخدمة','Service type')),items:_Form.types.map((x)=>DropdownMenuItem(value:x,child:Text(_typeName(x)))).toList(),onChanged:(v)=>setState(()=>_type=v??_type)),
+      DropdownButtonFormField<String>(initialValue:_type,decoration:InputDecoration(labelText:tr('نوع الخدمة','Service type')),items:_FormState.types.map((x)=>DropdownMenuItem(value:x,child:Text(_typeName(x)))).toList(),onChanged:(v)=>setState(()=>_type=v??_type)),
       TextField(controller:_title,decoration:InputDecoration(labelText:tr('اسم ملف العمل *','Engagement title *'))),
       TextField(controller:_ref,decoration:InputDecoration(labelText:tr('رقم الملف / الإخطار / المرجع','File / notice / reference'))),
       TextField(controller:_year,decoration:InputDecoration(labelText:tr('السنة أو الفترة الضريبية','Tax year / period'))),
-      DropdownButtonFormField<String>(initialValue:_status,decoration:InputDecoration(labelText:tr('الحالة','Status')),items:_Form.statuses.map((x)=>DropdownMenuItem(value:x,child:Text(_statusName(x)))).toList(),onChanged:(v)=>setState(()=>_status=v??_status)),
+      DropdownButtonFormField<String>(initialValue:_status,decoration:InputDecoration(labelText:tr('الحالة','Status')),items:_FormState.statuses.map((x)=>DropdownMenuItem(value:x,child:Text(_statusName(x)))).toList(),onChanged:(v)=>setState(()=>_status=v??_status)),
       DropdownButtonFormField<String?>(initialValue:_assignee,decoration:InputDecoration(labelText:tr('المسؤول','Assignee')),items:[DropdownMenuItem<String?>(value:null,child:Text(tr('غير محدد','Unassigned'))),...widget.data.members.map((x)=>DropdownMenuItem<String?>(value:x['membership_id'] as String,child:Text(x['display_name'] as String)))],onChanged:(v)=>setState(()=>_assignee=v)),
       DropdownButtonFormField<String?>(initialValue:_reviewer,decoration:InputDecoration(labelText:tr('المراجع','Reviewer')),items:[DropdownMenuItem<String?>(value:null,child:Text(tr('غير محدد','Unassigned'))),...widget.data.members.map((x)=>DropdownMenuItem<String?>(value:x['membership_id'] as String,child:Text(x['display_name'] as String)))],onChanged:(v)=>setState(()=>_reviewer=v)),
       Wrap(spacing:8,children:[
