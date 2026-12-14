@@ -219,7 +219,6 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.folder_copy_outlined), label: tr('المستندات', 'Documents')),
       NavigationDestination(icon: const Icon(Icons.calendar_month_outlined), label: tr('التقويم', 'Calendar')),
       NavigationDestination(icon: const Icon(Icons.gavel_outlined), label: tr('مكتبة الطعون', 'Appeal cases')),
-      NavigationDestination(icon: const Icon(Icons.work_outline), label: tr('ملفات الأعمال', 'Engagements')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -298,11 +297,40 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   role: widget.role,
                   membersFuture: _membersFuture,
                 ),
-                TaxObligationsPanel(
-                  locale: widget.locale,
-                  firmId: widget.firmId,
-                  membershipId: widget.membershipId,
-                  canManage: _canManage,
+                DefaultTabController(
+                  length: 2,
+                  child: Column(
+                    children: [
+                      Material(
+                        color: Theme.of(context).colorScheme.surface,
+                        child: TabBar(
+                          tabs: [
+                            Tab(text: tr('الالتزامات الدورية', 'Recurring obligations')),
+                            Tab(text: tr('ملفات الأعمال والخدمات', 'Engagements & services')),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            TaxObligationsPanel(
+                              locale: widget.locale,
+                              firmId: widget.firmId,
+                              membershipId: widget.membershipId,
+                              canManage: _canManage,
+                            ),
+                            ClientEngagementsPanel(
+                              key: ValueKey('engagements-$_refreshNonce'),
+                              locale: widget.locale,
+                              firmId: widget.firmId,
+                              membershipId: widget.membershipId,
+                              canManage: _canManage,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 TaxFilingPeriodsPanel(
                   key: ValueKey(_refreshNonce),
@@ -385,13 +413,6 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                 ),
                 TaxAppealCasesPanel(
                   key: ValueKey('appeal-cases-$_refreshNonce'),
-                  locale: widget.locale,
-                  firmId: widget.firmId,
-                  membershipId: widget.membershipId,
-                  canManage: _canManage,
-                ),
-                ClientEngagementsPanel(
-                  key: ValueKey('engagements-$_refreshNonce'),
                   locale: widget.locale,
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
