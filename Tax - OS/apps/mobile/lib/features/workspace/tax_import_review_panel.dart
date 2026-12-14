@@ -1,0 +1,250 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/config/app_environment.dart';
+
+class TaxImportReviewPanel extends StatefulWidget {
+  const TaxImportReviewPanel({
+    required this.locale,
+    required this.firmId,
+    required this.membershipId,
+    required this.canManage,
+    super.key,
+  });
+
+  final String locale;
+  final String firmId;
+  final String membershipId;
+  final bool canManage;
+
+  @override
+  State<TaxImportReviewPanel> createState() => _TaxImportReviewPanelState();
+}
+
+class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
+  late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
+  List<Map<String, dynamic>> _sources = [];
+  List<Map<String, dynamic>> _candidates = [];
+  List<Map<String, dynamic>> _types = [];
+  bool _loading = true;
+  String? _error;
+  String _filter = 'pending';
+  bool _scanning = false;
+
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final results = await Future.wait([
+        _db.from('tax_import_sources').select('id, source_name, base_url, is_active, last_scanned_at, last_scan_status').eq('firm_id', widget.firmId).order('created_at'),
+        _db.from('tax_import_candidates').select('id, source_id, title, source_url, discovered_from_url, detected_document_type, content_type, status, discovered_at, review_notes').eq('firm_id', widget.firmId).order('discovered_at', ascending: false),
+        _db.from('tax_knowledge_tax_types').select('id, name_ar, name_en').eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _sources = List<Map<String, dynamic>>.from(results[0]);
+        _candidates = List<Map<String, dynamic>>.from(results[1]);
+        _types = List<Map<String, dynamic>>.from(results[2]);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _error = e.toString(); _loading = false; });
+    }
+  }
+
+  Future<void> _scan(Map<String, dynamic> source) async {
+    setState(() => _scanning = true);
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'tax-source-discovery',
+        body: {'firm_id': widget.firmId, 'source_id': source['id']},
+      );
+      if (response.status < 200 || response.status >= 300) {
+        throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
+      }
+      final data = Map<String, dynamic>.from(response.data as Map);
+      await _load();
+      if (!mounted) return;
+      _message(tr(
+        'انتهى الفحص: ${data['discovered'] ?? 0} مرشحًا، جديد منها ${data['inserted'] ?? 0}.',
+        'Scan complete: ${data['discovered'] ?? 0} candidates, ${data['inserted'] ?? 0} newly added.',
+      ));
+    } catch (e) {
+      _message(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  Future<void> _review(Map<String, dynamic> candidate, {required bool approve}) async {
+    if (!approve) {
+      final note = TextEditingController();
+      final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        title: Text(tr('استبعاد المستند','Reject candidate')),
+        content: TextField(controller: note, maxLines: 2, decoration: InputDecoration(labelText: tr('سبب الاستبعاد (اختياري)','Reason (optional)'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('إلغاء','Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('استبعاد','Reject'))),
+        ],
+      ));
+      if (confirmed != true) return;
+      await _db.from('tax_import_candidates').update({
+        'status': 'rejected', 'review_notes': note.text.trim().isEmpty ? null : note.text.trim(),
+        'reviewed_by_membership_id': widget.membershipId, 'reviewed_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('firm_id', widget.firmId).eq('id', candidate['id']);
+      await _load();
+      return;
+    }
+
+    String? selectedType = _types.isEmpty ? null : _types.first['id'] as String;
+    final acceptedType = await showDialog<String>(context: context, builder: (context) => StatefulBuilder(
+      builder: (context, refresh) => AlertDialog(
+        title: Text(tr('مراجعة واعتماد المصدر','Review and approve source')),
+        content: SizedBox(width: 480, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(candidate['title']?.toString() ?? ''),
+          const SizedBox(height: 8),
+          SelectableText(candidate['source_url']?.toString() ?? ''),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: selectedType,
+            decoration: InputDecoration(labelText: tr('تصنيف نوع الضريبة','Tax category')),
+            items: _types.map((type) => DropdownMenuItem<String>(value: type['id'] as String, child: Text(ar ? type['name_ar'] as String : type['name_en'] as String))).toList(),
+            onChanged: (value) => refresh(() => selectedType = value),
+          ),
+          const SizedBox(height: 8),
+          Text(tr('سيُضاف سجل المصدر إلى المكتبة بحالة «غير موثق» إلى أن تتم مراجعة نص المستند وتاريخ سريانه.','The source record will be added as “unverified” until its text and effective date are reviewed.'), style: Theme.of(context).textTheme.bodySmall),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
+          FilledButton(onPressed: selectedType == null ? null : () => Navigator.pop(context, selectedType), child: Text(tr('اعتماد وإضافة','Approve & add'))),
+        ],
+      ),
+    ));
+    if (acceptedType == null) return;
+
+    try {
+      final existing = await _db.from('tax_knowledge_documents').insert({
+        'firm_id': widget.firmId,
+        'document_type': candidate['detected_document_type'],
+        'title': candidate['title'],
+        'source_url': candidate['source_url'],
+        'legal_status': 'unknown',
+        'verification_status': 'unverified',
+        'created_by_membership_id': widget.membershipId,
+      }).select('id').single();
+      await _db.from('tax_knowledge_document_tax_types').insert({
+        'firm_id': widget.firmId,
+        'document_id': existing['id'],
+        'tax_type_id': acceptedType,
+      });
+      await _db.from('tax_import_candidates').update({
+        'status': 'imported',
+        'imported_document_id': existing['id'],
+        'reviewed_by_membership_id': widget.membershipId,
+        'reviewed_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('firm_id', widget.firmId).eq('id', candidate['id']);
+      await _load();
+      _message(tr('تم اعتماد المصدر وإضافته للمكتبة كمرجع غير موثق لحين مراجعة النص.','Source approved and added as an unverified reference pending text review.'));
+    } catch (e) {
+      _message(e.toString(), error: true);
+    }
+  }
+
+  void _message(String value, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value), backgroundColor: error ? Theme.of(context).colorScheme.error : null));
+  }
+
+  String _status(String value) => switch (value) {
+    'pending' => tr('بانتظار المراجعة','Pending review'),
+    'approved' => tr('معتمد','Approved'),
+    'rejected' => tr('مستبعد','Rejected'),
+    'imported' => tr('أضيف للمكتبة','Added to library'),
+    _ => value,
+  };
+
+  String _documentType(String value) => switch (value) {
+    'law' => tr('قانون','Law'),
+    'executive_regulation' => tr('لائحة تنفيذية','Executive regulation'),
+    'ministerial_decree' => tr('قرار وزاري','Ministerial decree'),
+    'executive_instruction' => tr('تعليمات تنفيذية','Executive instruction'),
+    'circular' => tr('منشور','Circular'),
+    'periodical_book' => tr('كتاب دوري','Periodical book'),
+    'official_guidance' => tr('دليل / إرشادات','Official guidance'),
+    _ => tr('أخرى','Other'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(tr('تعذر تحميل قائمة الاستيراد','Could not load import queue')),
+      TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('إعادة المحاولة','Retry'))),
+    ]));
+    final rows = _candidates.where((row) => _filter == 'all' || row['status'] == _filter).toList();
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr('مصادر الاستيراد والمراجعة','Source import & review'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        Text(tr('اكتشاف المستندات من المواقع الرسمية، ثم مراجعتها واعتمادها يدويًا قبل إضافتها للمكتبة.','Discover documents from official sites, then manually review and approve them before adding them to the library.')),
+        const SizedBox(height: 16),
+        Text(tr('المصادر الرسمية','Official sources'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        for (final source in _sources)
+          Card(child: ListTile(
+            leading: const Icon(Icons.public),
+            title: Text(source['source_name'].toString()),
+            subtitle: Text('${source['base_url']}\n${tr('آخر فحص: ','Last scan: ')}${source['last_scanned_at'] ?? tr('لم يتم بعد','Not scanned yet')}'),
+            isThreeLine: true,
+            trailing: widget.canManage ? FilledButton.tonalIcon(
+              onPressed: _scanning || source['is_active'] != true ? null : () => _scan(source),
+              icon: _scanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync),
+              label: Text(tr('فحص الآن','Scan now')),
+            ) : null,
+          )),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: Text(tr('المستندات المكتشفة','Discovered documents'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+          DropdownButton<String>(value: _filter, items: [
+            DropdownMenuItem(value: 'pending', child: Text(tr('بانتظار المراجعة','Pending'))),
+            DropdownMenuItem(value: 'imported', child: Text(tr('تمت إضافتها','Imported'))),
+            DropdownMenuItem(value: 'rejected', child: Text(tr('مستبعدة','Rejected'))),
+            DropdownMenuItem(value: 'all', child: Text(tr('الكل','All'))),
+          ], onChanged: (value) => setState(() => _filter = value ?? 'pending')),
+        ]),
+        Expanded(child: rows.isEmpty
+          ? Center(child: Text(tr('لا توجد مستندات في هذه القائمة. اضغط «فحص الآن» لاكتشاف المستندات.','No candidates in this list. Select Scan now to discover documents.')))
+          : ListView.separated(
+            itemCount: rows.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final item = rows[index];
+              final pending = item['status'] == 'pending';
+              return ListTile(
+                leading: Icon(item['content_type'] == 'application/pdf' ? Icons.picture_as_pdf_outlined : Icons.article_outlined),
+                title: Text(item['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${_documentType(item['detected_document_type'].toString())} • ${_status(item['status'].toString())}\n${item['source_url']}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                isThreeLine: true,
+                onTap: () => launchUrl(Uri.parse(item['source_url'].toString()), mode: LaunchMode.externalApplication),
+                trailing: pending && widget.canManage ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(tooltip: tr('اعتماد','Approve'), onPressed: () => _review(item, approve: true), icon: const Icon(Icons.check_circle_outline, color: Colors.green)),
+                  IconButton(tooltip: tr('استبعاد','Reject'), onPressed: () => _review(item, approve: false), icon: const Icon(Icons.remove_circle_outline)),
+                ]) : null,
+              );
+            },
+          )),
+      ]),
+    );
+  }
+}
