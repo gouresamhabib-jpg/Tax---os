@@ -1,4 +1,5 @@
 name: Flutter quality checks
+# Validates Flutter UI and Supabase import workflow changes.
 
 on:
   workflow_dispatch:
