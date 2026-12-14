@@ -153,7 +153,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     final acceptedType = await showDialog<String>(context: context, builder: (context) => StatefulBuilder(
       builder: (context, refresh) => AlertDialog(
         title: Text(tr('مراجعة واعتماد المصدر','Review and approve source')),
-        content: SizedBox(width: 480, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        content: SizedBox(width: 480, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(candidate['title']?.toString() ?? ''),
           const SizedBox(height: 8),
           SelectableText(candidate['source_url']?.toString() ?? ''),
@@ -227,7 +227,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) return Center(child: Column(children: [
       Text(tr('تعذر تحميل قائمة الاستيراد','Could not load import queue')),
       TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('إعادة المحاولة','Retry'))),
     ]));
