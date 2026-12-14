@@ -31,6 +31,7 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
   final _search = TextEditingController();
   String _typeFilter = 'all';
   String _outcomeFilter = 'all';
+  String _subjectFilter = 'all';
 
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -64,6 +65,9 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
       final values = {
         'title': draft.title,
         'tax_type': draft.taxType,
+        'tax_year': draft.taxYear,
+        'dispute_subject': _nullable(draft.disputeSubject),
+        'decision_authority': _nullable(draft.decisionAuthority),
         'tax_office': _nullable(draft.taxOffice),
         'reference_number': _nullable(draft.referenceNumber),
         'case_date': draft.caseDate == null ? null : _date(draft.caseDate!),
@@ -210,15 +214,18 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
       final rows = all.where((row) {
         final matchesType = _typeFilter == 'all' || row['tax_type'] == _typeFilter;
         final matchesOutcome = _outcomeFilter == 'all' || row['outcome'] == _outcomeFilter;
+        final matchesSubject = _subjectFilter == 'all' || row['dispute_subject'] == _subjectFilter;
         final haystack = [
-          row['title'], row['tax_type'], row['tax_office'], row['reference_number'],
+          row['title'], row['tax_type'], row['tax_year'], row['dispute_subject'],
+          row['decision_authority'], row['tax_office'], row['reference_number'],
           row['facts'], row['legal_basis'], row['legal_articles'],
           row['committee_decision'], row['appeal_memo'],
           ...(row['keywords'] as List? ?? []),
         ].whereType<Object>().join(' ').toLowerCase();
-        return matchesType && matchesOutcome && (query.isEmpty || haystack.contains(query));
+        return matchesType && matchesOutcome && matchesSubject && (query.isEmpty || haystack.contains(query));
       }).toList();
       final types = all.map((x) => x['tax_type'] as String).toSet().toList()..sort();
+      final subjects = all.map((x) => x['dispute_subject']?.toString() ?? '').where((x) => x.isNotEmpty).toSet().toList()..sort();
       return Padding(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -262,6 +269,14 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
               ],
               onChanged: (v) => setState(() => _outcomeFilter = v ?? 'all'),
             ),
+            DropdownButton<String>(
+              value: _subjectFilter,
+              items: [
+                DropdownMenuItem(value: 'all', child: Text(tr('كل موضوعات النزاع', 'All dispute subjects'))),
+                ...subjects.map((v) => DropdownMenuItem(value: v, child: Text(v))),
+              ],
+              onChanged: (v) => setState(() => _subjectFilter = v ?? 'all'),
+            ),
             Chip(label: Text('${tr('الحالات', 'Cases')}: ${rows.length} / ${all.length}')),
           ]),
           const SizedBox(height: 8),
@@ -281,6 +296,8 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
                     title: Text(row['title'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text([
                       row['tax_type'] as String,
+                      if ((row['dispute_subject'] ?? '').toString().isNotEmpty) row['dispute_subject'],
+                      if (row['tax_year'] != null) '${tr('سنة', 'Year')} ${row['tax_year']}',
                       if ((row['tax_office'] ?? '').toString().isNotEmpty) row['tax_office'],
                       _outcome(row['outcome'] as String?),
                       if ((row['case_date'] ?? '').toString().isNotEmpty) row['case_date'],
@@ -299,14 +316,16 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
 
 class _AppealCaseDraft {
   const _AppealCaseDraft({
-    required this.title, required this.taxType, required this.taxOffice,
+    required this.title, required this.taxType, required this.taxYear,
+    required this.disputeSubject, required this.decisionAuthority, required this.taxOffice,
     required this.referenceNumber, required this.caseDate, required this.facts,
     required this.legalBasis, required this.legalArticles, required this.committeeDecision,
     required this.outcome, required this.appealMemo, required this.keywords,
   });
-  final String title, taxType, taxOffice, referenceNumber, facts, legalBasis,
+  final String title, taxType, disputeSubject, decisionAuthority, taxOffice, referenceNumber, facts, legalBasis,
       legalArticles, committeeDecision, appealMemo;
   final DateTime? caseDate;
+  final int? taxYear;
   final String? outcome;
   final List<String> keywords;
 }
@@ -321,12 +340,13 @@ class _AppealCaseEditor extends StatefulWidget {
 
 class _AppealCaseEditorState extends State<_AppealCaseEditor> {
   late final Map<String, TextEditingController> _c = {
-    for (final key in ['title','tax_type','tax_office','reference_number','facts','legal_basis','legal_articles','committee_decision','appeal_memo','keywords'])
+    for (final key in ['title','tax_type','dispute_subject','decision_authority','tax_office','reference_number','facts','legal_basis','legal_articles','committee_decision','appeal_memo','keywords'])
       key: TextEditingController(text: key == 'keywords'
         ? ((widget.initial?['keywords'] as List?) ?? []).join(', ')
         : (widget.initial?[key] ?? '').toString()),
   };
   late DateTime? _caseDate = DateTime.tryParse(widget.initial?['case_date']?.toString() ?? '');
+  late int? _taxYear = int.tryParse(widget.initial?['tax_year']?.toString() ?? '');
   late String? _outcome = widget.initial?['outcome'] as String?;
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -353,6 +373,15 @@ class _AppealCaseEditorState extends State<_AppealCaseEditor> {
     content: SizedBox(width: 620, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       _field('title', tr('عنوان الحالة *', 'Case title *')),
       _field('tax_type', tr('نوع الضريبة * (قيمة مضافة، دخل...)', 'Tax type * (VAT, income tax...)')),
+      _field('dispute_subject', tr('موضوع النزاع (تسجيل، خصم، تقدير...)', 'Dispute subject (registration, deduction, assessment...)')),
+      _field('decision_authority', tr('جهة الفصل (لجنة داخلية، لجنة طعن، محكمة...)', 'Decision authority (internal committee, appeal committee, court...)')),
+      TextFormField(
+        initialValue: _taxYear?.toString() ?? '',
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(labelText: tr('السنة الضريبية', 'Tax year'), border: const OutlineInputBorder()),
+        onChanged: (value) => _taxYear = int.tryParse(value.trim()),
+      ),
+      const SizedBox(height: 10),
       _field('tax_office', tr('المأمورية / اللجنة', 'Tax office / committee')),
       _field('reference_number', tr('رقم الدعوى أو الطعن', 'Case / appeal reference')),
       Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(
@@ -389,7 +418,10 @@ class _AppealCaseEditorState extends State<_AppealCaseEditor> {
         final type = _c['tax_type']!.text.trim();
         if (title.isEmpty || type.isEmpty) return;
         Navigator.pop(context, _AppealCaseDraft(
-          title: title, taxType: type, taxOffice: _c['tax_office']!.text,
+          title: title, taxType: type, taxYear: _taxYear,
+          disputeSubject: _c['dispute_subject']!.text,
+          decisionAuthority: _c['decision_authority']!.text,
+          taxOffice: _c['tax_office']!.text,
           referenceNumber: _c['reference_number']!.text, caseDate: _caseDate,
           facts: _c['facts']!.text, legalBasis: _c['legal_basis']!.text,
           legalArticles: _c['legal_articles']!.text, committeeDecision: _c['committee_decision']!.text,
@@ -425,6 +457,9 @@ class _AppealCaseDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final fields = <String, String?>{
       tr('النوع','Tax type'): row['tax_type']?.toString(),
+      tr('موضوع النزاع','Dispute subject'): row['dispute_subject']?.toString(),
+      tr('السنة الضريبية','Tax year'): row['tax_year']?.toString(),
+      tr('جهة الفصل','Decision authority'): row['decision_authority']?.toString(),
       tr('المأمورية / اللجنة','Tax office / committee'): row['tax_office']?.toString(),
       tr('رقم الطعن','Appeal reference'): row['reference_number']?.toString(),
       tr('الوقائع','Facts'): row['facts']?.toString(),
