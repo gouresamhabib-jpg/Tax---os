@@ -159,7 +159,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
           SelectableText(candidate['source_url']?.toString() ?? ''),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            value: selectedType,
+            initialValue: selectedType,
             decoration: InputDecoration(labelText: tr('تصنيف نوع الضريبة','Tax category')),
             items: _types.map((type) => DropdownMenuItem<String>(value: type['id'] as String, child: Text(ar ? type['name_ar'] as String : type['name_en'] as String))).toList(),
             onChanged: (value) => refresh(() => selectedType = value),
