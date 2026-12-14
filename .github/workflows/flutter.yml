@@ -13,6 +13,8 @@ on:
       - main
     paths:
       - "Tax - OS/apps/mobile/**"
+      - "Tax - OS/supabase/functions/**"
+      - "Tax - OS/supabase/migrations/**"
       - ".github/workflows/flutter.yml"
 
 permissions:
