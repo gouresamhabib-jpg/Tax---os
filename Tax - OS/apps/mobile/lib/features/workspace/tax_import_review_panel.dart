@@ -133,28 +133,25 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     if (acceptedType == null) return;
 
     try {
-      final existing = await _db.from('tax_knowledge_documents').insert({
-        'firm_id': widget.firmId,
-        'document_type': candidate['detected_document_type'],
-        'title': candidate['title'],
-        'source_url': candidate['source_url'],
-        'legal_status': 'unknown',
-        'verification_status': 'unverified',
-        'created_by_membership_id': widget.membershipId,
-      }).select('id').single();
-      await _db.from('tax_knowledge_document_tax_types').insert({
-        'firm_id': widget.firmId,
-        'document_id': existing['id'],
-        'tax_type_id': acceptedType,
-      });
-      await _db.from('tax_import_candidates').update({
-        'status': 'imported',
-        'imported_document_id': existing['id'],
-        'reviewed_by_membership_id': widget.membershipId,
-        'reviewed_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('firm_id', widget.firmId).eq('id', candidate['id']);
+      final response = await Supabase.instance.client.functions.invoke(
+        'tax-source-import',
+        body: {
+          'firm_id': widget.firmId,
+          'candidate_id': candidate['id'],
+          'tax_type_id': acceptedType,
+        },
+      );
+      if (response.status < 200 || response.status >= 300) {
+        throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
+      }
+      final result = Map<String, dynamic>.from(response.data as Map);
       await _load();
-      _message(tr('تم اعتماد المصدر وإضافته للمكتبة كمرجع غير موثق لحين مراجعة النص.','Source approved and added as an unverified reference pending text review.'));
+      if (!mounted) return;
+      final extracted = result['extracted_characters'] ?? 0;
+      final needsOcr = result['requires_ocr'] == true;
+      _message(needsOcr
+          ? tr('تم حفظ الملف، لكن لم يُستخرج نص قابل للبحث. يحتاج المستند إلى OCR ومراجعة.','File saved, but no searchable text was extracted. OCR and review are required.')
+          : tr('تم حفظ الملف واستخراج ${extracted} حرفًا. أُضيف للمكتبة بحالة غير موثق.','File saved and ${extracted} characters extracted. Added to the library as unverified.'));
     } catch (e) {
       _message(e.toString(), error: true);
     }
