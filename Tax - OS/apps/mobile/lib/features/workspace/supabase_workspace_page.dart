@@ -129,12 +129,28 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   Future<List<Map<String, dynamic>>> _loadTasks() async {
     final rows = await _db
         .from('work_items')
-        .select('id, title, client_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id, client_tax_obligation_id, created_at, completed_at')
+        .select('id, title, client_id, engagement_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id, client_tax_obligation_id, created_at, completed_at')
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('due_at');
     final tasks = List<Map<String, dynamic>>.from(rows);
     if (tasks.isEmpty) return tasks;
+    final engagementIds = tasks
+        .map((task) => task['engagement_id'])
+        .whereType<String>()
+        .toSet()
+        .toList();
+    final engagementRows = engagementIds.isEmpty
+        ? <Map<String, dynamic>>[]
+        : List<Map<String, dynamic>>.from(await _db
+            .from('client_engagements')
+            .select('id, title')
+            .eq('firm_id', widget.firmId)
+            .inFilter('id', engagementIds));
+    final engagementTitles = {
+      for (final engagement in engagementRows)
+        engagement['id'] as String: engagement['title'] as String,
+    };
     final taskIds = tasks.map((task) => task['id'] as String).toList();
     final eventRows = await _db
         .from('work_item_review_events')
@@ -149,6 +165,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     }
     return tasks.map((task) => {
       ...task,
+      'engagement_title': engagementTitles[task['engagement_id']],
       'review_events': eventsByTask[task['id']] ?? <Map<String, dynamic>>[],
     }).toList();
   }
@@ -1706,6 +1723,8 @@ class _TasksPanelState extends State<_TasksPanel> {
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text([
                                     clients[task['client_id']] ?? '',
+                                    if (task['engagement_title'] != null)
+                                      tr('ملف العمل: ', 'Engagement: ') + (task['engagement_title'] as String),
                                     if (task['reviewer_membership_id'] != null)
                                       tr('المراجع: ', 'Reviewer: ') + (members[task['reviewer_membership_id']] ?? ''),
                                     if (task['due_at'] != null)
