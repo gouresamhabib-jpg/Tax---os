@@ -318,13 +318,29 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   length: 2,
                   child: Column(
                     children: [
-                      Material(
-                        color: Theme.of(context).colorScheme.surface,
-                        child: TabBar(
-                          tabs: [
-                            Tab(text: tr('الالتزامات الدورية', 'Recurring obligations')),
-                            Tab(text: tr('ملفات الأعمال والخدمات', 'Engagements & services')),
-                          ],
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        child: Material(
+                          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(14),
+                          child: Padding(
+                            padding: const EdgeInsets.all(5),
+                            child: TabBar(
+                              dividerColor: Colors.transparent,
+                              indicatorSize: TabBarIndicatorSize.tab,
+                              indicator: BoxDecoration(
+                                color: Theme.of(context).colorScheme.primary,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              labelColor: Theme.of(context).colorScheme.onPrimary,
+                              unselectedLabelColor: Theme.of(context).colorScheme.onSurface,
+                              labelStyle: const TextStyle(fontWeight: FontWeight.w800),
+                              tabs: [
+                                Tab(text: tr('الالتزامات الدورية', 'Recurring obligations')),
+                                Tab(text: tr('ملفات الأعمال والخدمات', 'Engagements & services')),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       Expanded(
