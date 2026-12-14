@@ -1,5 +1,9 @@
+import 'dart:math';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_environment.dart';
 
@@ -91,6 +95,82 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
     }
   }
 
+  Future<void> _showCaseDetails(Map<String, dynamic> row) async {
+    try {
+      final documents = await _db.from('tax_appeal_case_documents')
+          .select('id,file_name,storage_path,content_type,file_size,created_at')
+          .eq('firm_id', widget.firmId).eq('case_id', row['id'])
+          .order('created_at', ascending: false);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _AppealCaseDetails(
+          locale: widget.locale, row: row,
+          documents: List<Map<String, dynamic>>.from(documents),
+          onEdit: () { Navigator.pop(context); _edit(row); },
+          onUpload: () { Navigator.pop(context); _uploadCaseDocument(row); },
+          onOpen: _openCaseDocument,
+        ),
+      );
+    } catch (e) { _message(e.toString(), error: true); }
+  }
+
+  Future<void> _uploadCaseDocument(Map<String, dynamic> row) async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'xlsx', 'xls', 'doc', 'docx'],
+      allowMultiple: false, withData: true,
+    );
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    final file = picked.files.single;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) { _message(tr('تعذر قراءة الملف المختار.', 'Could not read the selected file.'), error: true); return; }
+    if (bytes.length > 20 * 1024 * 1024) { _message(tr('الحد الأقصى لحجم الملف 20 ميجابايت.', 'Maximum file size is 20 MB.'), error: true); return; }
+    final safeName = file.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final documentId = _newUuid();
+    final caseId = row['id'].toString();
+    final objectPath = 'appeals/' + widget.firmId + '/' + caseId + '/' + documentId + '/' + safeName;
+    final mime = _appealMimeType(file.extension);
+    try {
+      await _db.from('tax_appeal_case_documents').insert({
+        'id': documentId, 'firm_id': widget.firmId, 'case_id': caseId,
+        'file_name': safeName, 'storage_path': objectPath, 'content_type': mime,
+        'file_size': bytes.length, 'uploaded_by_membership_id': widget.membershipId,
+      });
+      await Supabase.instance.client.storage.from('taxos-client-documents').uploadBinary(
+        objectPath, bytes, fileOptions: FileOptions(contentType: mime, upsert: false),
+      );
+      _message(tr('تم إرفاق المستند بالحالة.', 'Document attached to the case.'));
+      if (mounted) await _showCaseDetails(row);
+    } catch (e) {
+      try { await _db.from('tax_appeal_case_documents').delete().eq('firm_id', widget.firmId).eq('id', documentId); } catch (_) {}
+      _message(e.toString(), error: true);
+    }
+  }
+
+  Future<void> _openCaseDocument(String path) async {
+    try {
+      final url = await Supabase.instance.client.storage.from('taxos-client-documents').createSignedUrl(path, 60);
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (e) { _message(e.toString(), error: true); }
+  }
+
+  String _newUuid() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return hex.substring(0, 8) + '-' + hex.substring(8, 12) + '-' + hex.substring(12, 16) + '-' + hex.substring(16, 20) + '-' + hex.substring(20);
+  }
+
+  String _appealMimeType(String? extension) => switch (extension?.toLowerCase()) {
+    'pdf' => 'application/pdf', 'png' => 'image/png', 'jpg' || 'jpeg' => 'image/jpeg',
+    'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'xls' => 'application/vnd.ms-excel',
+    'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'doc' => 'application/msword', _ => 'application/octet-stream',
+  };
   String? _nullable(String value) => value.trim().isEmpty ? null : value.trim();
   String _date(DateTime value) => value.toIso8601String().substring(0, 10);
 
@@ -207,10 +287,7 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
                       if (keywords.isNotEmpty) keywords,
                     ].join(' • '), maxLines: 2, overflow: TextOverflow.ellipsis),
                     trailing: IconButton(icon: const Icon(Icons.edit_outlined), tooltip: tr('تعديل', 'Edit'), onPressed: () => _edit(row)),
-                    onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => _AppealCaseDetails(locale: widget.locale, row: row, onEdit: () { Navigator.pop(context); _edit(row); }),
-                    ),
+                    onTap: () => _showCaseDetails(row),
                   );
                 },
               )),
@@ -324,11 +401,23 @@ class _AppealCaseEditorState extends State<_AppealCaseEditor> {
   );
 }
 
+String _formatAttachmentSize(int? bytes) {
+  if (bytes == null) return '';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toStringAsFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toStringAsFixed(1) + ' MB';
+}
+
 class _AppealCaseDetails extends StatelessWidget {
-  const _AppealCaseDetails({required this.locale, required this.row, required this.onEdit});
+  const _AppealCaseDetails({
+    required this.locale, required this.row, required this.documents,
+    required this.onEdit, required this.onUpload, required this.onOpen,
+  });
   final String locale;
   final Map<String, dynamic> row;
+  final List<Map<String, dynamic>> documents;
   final VoidCallback onEdit;
+  final VoidCallback onUpload;
+  final ValueChanged<String> onOpen;
   bool get ar => locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
@@ -354,6 +443,26 @@ class _AppealCaseDetails extends StatelessWidget {
           const SizedBox(height: 3), SelectableText(entry.value!), const SizedBox(height: 12),
         ]],
       ))),
+          const Divider(height: 26),
+          Row(children: [
+            Expanded(child: Text(tr('المستندات والمرفقات', 'Documents and attachments'),
+              style: const TextStyle(fontWeight: FontWeight.bold))),
+            TextButton.icon(onPressed: onUpload, icon: const Icon(Icons.upload_file),
+              label: Text(tr('إرفاق مستند', 'Attach document'))),
+          ]),
+          if (documents.isEmpty) Text(tr('لا توجد مرفقات لهذه الحالة.', 'No attachments for this case.')),
+          for (final document in documents)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.description_outlined),
+              title: Text(document['file_name']?.toString() ?? ''),
+              subtitle: Text(_formatAttachmentSize(document['file_size'] as int?)),
+              trailing: IconButton(
+                tooltip: tr('فتح المستند', 'Open document'),
+                onPressed: () => onOpen(document['storage_path'] as String),
+                icon: const Icon(Icons.open_in_new),
+              ),
+            ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إغلاق','Close'))),
         FilledButton.icon(onPressed: onEdit, icon: const Icon(Icons.edit), label: Text(tr('تعديل','Edit'))),
