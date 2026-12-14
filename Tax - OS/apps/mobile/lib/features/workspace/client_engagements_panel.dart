@@ -1,5 +1,7 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/app_environment.dart';
 
 class ClientEngagementsPanel extends StatefulWidget {
@@ -75,6 +77,8 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
   }
   Future<void> _details(_Data data,Map<String,dynamic> row) async {
     final events=await _db.from('client_engagement_events').select('event_type,event_date,title,details,actor_membership_id').eq('firm_id',widget.firmId).eq('engagement_id',row['id']).order('event_date',ascending:false);
+    final tasks=await _db.from('work_items').select('id,title,status,priority,due_at,assignee_membership_id,reviewer_membership_id').eq('firm_id',widget.firmId).eq('engagement_id',row['id']).isFilter('archived_at',null).order('due_at');
+    final documents=await _db.from('client_documents').select('id,title,original_file_name,storage_path,created_at').eq('firm_id',widget.firmId).eq('engagement_id',row['id']).isFilter('archived_at',null).order('created_at',ascending:false);
     if(!mounted)return;
     final clients={for(final x in data.clients)x['id']:x['display_name']};
     final members={for(final x in data.members)x['membership_id']:x['display_name']};
@@ -94,6 +98,14 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
         _detail(tr('تفاصيل العمل','Description'),row['description']?.toString()??'—'),
         _detail(tr('ملاحظات','Notes'),row['notes']?.toString()??'—'),
         const Divider(height:26),
+        Row(children:[Expanded(child:Text(tr('المهام المرتبطة','Linked tasks'),style:const TextStyle(fontWeight:FontWeight.bold))),if(widget.canManage)TextButton.icon(onPressed:(){Navigator.pop(ctx);_createTask(data,row).then((_)=>_details(data,row));},icon:const Icon(Icons.add),label:Text(tr('إضافة مهمة','Add task')))]),
+        if(tasks.isEmpty)Text(tr('لا توجد مهام مرتبطة بملف العمل.','No tasks linked to this engagement.')),
+        for(final task in tasks)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.task_alt),title:Text(task['title'] as String),subtitle:Text([_taskStatus(task['status'] as String),members[task['assignee_membership_id']]?.toString()??'—',if(task['due_at']!=null)task['due_at'].toString().substring(0,10)].join(' • '))),
+        const Divider(height:26),
+        Row(children:[Expanded(child:Text(tr('مستندات ملف العمل','Engagement documents'),style:const TextStyle(fontWeight:FontWeight.bold))),TextButton.icon(onPressed:(){Navigator.pop(ctx);_uploadEngagementDocument(row).then((_)=>_details(data,row));},icon:const Icon(Icons.upload_file),label:Text(tr('رفع مستند','Upload document')))]),
+        if(documents.isEmpty)Text(tr('لا توجد مستندات مرتبطة بملف العمل.','No documents linked to this engagement.')),
+        for(final doc in documents)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.description_outlined),title:Text(doc['title'] as String),subtitle:Text(doc['original_file_name'] as String),trailing:IconButton(tooltip:tr('فتح المستند','Open document'),onPressed:doc['storage_path']==null?null:()=>_openEngagementDocument(doc['storage_path'] as String),icon:const Icon(Icons.open_in_new))),
+        const Divider(height:26),
         Row(children:[Expanded(child:Text(tr('سجل الإجراءات والتحديثات','Activity timeline'),style:const TextStyle(fontWeight:FontWeight.bold))),TextButton.icon(onPressed:(){Navigator.pop(ctx);_addEvent(row);},icon:const Icon(Icons.add),label:Text(tr('إضافة تحديث','Add update')))]),
         if(events.isEmpty)Text(tr('لا توجد تحديثات مسجلة.','No updates recorded.')),
         for(final e in events)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.history),title:Text(e['title'] as String),subtitle:Text([e['event_date'].toString().replaceFirst('T',' ').substring(0,16),members[e['actor_membership_id']]?.toString()??'',e['details']?.toString()??''].where((x)=>x.isNotEmpty).join(' • ')))
@@ -101,6 +113,60 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close'))),if(widget.canManage)FilledButton.icon(onPressed:(){Navigator.pop(ctx);_edit(data,row);},icon:const Icon(Icons.edit),label:Text(tr('تعديل الملف','Edit file')))]
     ));
   }
+  String _taskStatus(String status)=>switch(status){
+    'todo'=>tr('لم تبدأ','To do'),'in_progress'=>tr('جاري التنفيذ','In progress'),
+    'ready_for_review'=>tr('بانتظار المراجعة','Ready for review'),'blocked'=>tr('متوقفة','Blocked'),
+    'completed'=>tr('مكتملة','Completed'),'cancelled'=>tr('ملغاة','Cancelled'),_=>status};
+
+  Future<void> _createTask(_Data data,Map<String,dynamic> engagement) async {
+    if(!widget.canManage){_msg(tr('ليس لديك صلاحية إنشاء المهام.','You cannot create tasks.'),error:true);return;}
+    final draft=await showDialog<_TaskDraft>(context:context,builder:(_)=>_TaskForm(locale:widget.locale,members:data.members,defaultAssignee:engagement['assignee_membership_id'] as String?));
+    if(draft==null)return;
+    try{
+      await _db.from('work_items').insert({
+        'firm_id':widget.firmId,'client_id':engagement['client_id'],'engagement_id':engagement['id'],
+        'title':draft.title,'description':_nil(draft.description),'status':'todo','priority':draft.priority,
+        'assignee_membership_id':draft.assignee,'reviewer_membership_id':draft.reviewer,
+        'created_by_membership_id':widget.membershipId,'updated_by_membership_id':widget.membershipId,
+        'due_at':draft.due==null?null:draft.due!.toUtc().toIso8601String()
+      });
+      _msg(tr('تم إنشاء المهمة وربطها بملف العمل.','Task created and linked to the engagement.'));
+    }on PostgrestException catch(e){_msg(e.message,error:true);}
+  }
+
+  Future<void> _uploadEngagementDocument(Map<String,dynamic> engagement) async {
+    final picked=await FilePicker.pickFiles(type:FileType.custom,allowedExtensions:['pdf','png','jpg','jpeg','xlsx','xls','doc','docx'],allowMultiple:false,withData:true);
+    if(picked==null||picked.files.isEmpty||!mounted)return;
+    final file=picked.files.single;final bytes=file.bytes;
+    if(bytes==null||bytes.isEmpty){_msg(tr('تعذر قراءة الملف المختار.','Could not read the selected file.'),error:true);return;}
+    if(bytes.length>20*1024*1024){_msg(tr('الحد الأقصى لحجم الملف 20 ميجابايت.','Maximum file size is 20 MB.'),error:true);return;}
+    String? documentId;
+    try{
+      final mime=_engagementMimeType(file.extension);
+      final inserted=await _db.from('client_documents').insert({
+        'firm_id':widget.firmId,'client_id':engagement['client_id'],'engagement_id':engagement['id'],
+        'category':'other','title':file.name,'original_file_name':file.name,'mime_type':mime,
+        'file_size_bytes':bytes.length,'uploaded_by_membership_id':widget.membershipId
+      }).select('id').single();
+      documentId=inserted['id'] as String;
+      final safeName=file.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'),'_');
+      final objectPath=widget.firmId+'/'+engagement['client_id'].toString()+'/'+documentId+'/'+safeName;
+      await Supabase.instance.client.storage.from('taxos-client-documents').uploadBinary(objectPath,bytes,fileOptions:FileOptions(contentType:mime,upsert:false));
+      await _db.from('client_documents').update({'storage_path':objectPath}).eq('firm_id',widget.firmId).eq('id',documentId);
+      _msg(tr('تم رفع المستند وربطه بملف العمل.','Document uploaded and linked to the engagement.'));
+    }catch(error){
+      if(documentId!=null){try{await _db.from('client_documents').update({'archived_at':DateTime.now().toUtc().toIso8601String()}).eq('firm_id',widget.firmId).eq('id',documentId);}catch(_){}}
+      _msg(error.toString(),error:true);
+    }
+  }
+
+  Future<void> _openEngagementDocument(String path) async {
+    try{
+      final url=await Supabase.instance.client.storage.from('taxos-client-documents').createSignedUrl(path,60);
+      await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication);
+    }catch(error){_msg(error.toString(),error:true);}
+  }
+
   Widget _detail(String l,String v)=>Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[SizedBox(width:140,child:Text(l,style:const TextStyle(fontWeight:FontWeight.w700))),Expanded(child:SelectableText(v))]));
   @override Widget build(BuildContext context)=>FutureBuilder<_Data>(future:_future,builder:(context,s){
     if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
@@ -198,6 +264,26 @@ class _FormState extends State<_Form>{
   static const types=['tax_audit','company_formation','tax_registration','appeal','inspection','tax_advisory','other'];
   static const statuses=['new','in_progress','waiting_client','waiting_authority','completed','cancelled'];
 }
+class _TaskDraft{const _TaskDraft(this.title,this.description,this.assignee,this.reviewer,this.priority,this.due);final String title,description,assignee,priority;final String? reviewer;final DateTime? due;}
+class _TaskForm extends StatefulWidget{const _TaskForm({required this.locale,required this.members,required this.defaultAssignee});final String locale;final List<Map<String,dynamic>> members;final String? defaultAssignee;@override State<_TaskForm> createState()=>_TaskFormState();}
+class _TaskFormState extends State<_TaskForm>{
+  final _title=TextEditingController(),_description=TextEditingController();late String _assignee;String? _reviewer;String _priority='normal';DateTime? _due;
+  bool get ar=>widget.locale=='ar';String tr(String a,String e)=>ar?a:e;
+  @override void initState(){super.initState();_assignee=widget.members.any((m)=>m['membership_id']==widget.defaultAssignee)?widget.defaultAssignee!:widget.members.first['membership_id'] as String;}
+  @override void dispose(){_title.dispose();_description.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>AlertDialog(title:Text(tr('مهمة جديدة لملف العمل','New engagement task')),content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    TextField(controller:_title,decoration:InputDecoration(labelText:tr('عنوان المهمة *','Task title *'))),
+    TextField(controller:_description,minLines:2,maxLines:4,decoration:InputDecoration(labelText:tr('التفاصيل','Description'))),
+    DropdownButtonFormField<String>(initialValue:_assignee,decoration:InputDecoration(labelText:tr('المسؤول','Assignee')),items:widget.members.map((m)=>DropdownMenuItem(value:m['membership_id'] as String,child:Text(m['display_name'] as String))).toList(),onChanged:(v)=>setState(()=>_assignee=v??_assignee)),
+    DropdownButtonFormField<String?>(initialValue:_reviewer,decoration:InputDecoration(labelText:tr('المراجع','Reviewer')),items:[DropdownMenuItem<String?>(value:null,child:Text(tr('بدون مراجع','No reviewer'))),...widget.members.where((m)=>m['membership_id']!=_assignee).map((m)=>DropdownMenuItem<String?>(value:m['membership_id'] as String,child:Text(m['display_name'] as String)))],onChanged:(v)=>setState(()=>_reviewer=v)),
+    DropdownButtonFormField<String>(initialValue:_priority,decoration:InputDecoration(labelText:tr('الأولوية','Priority')),items:[DropdownMenuItem(value:'low',child:Text(tr('منخفضة','Low'))),DropdownMenuItem(value:'normal',child:Text(tr('عادية','Normal'))),DropdownMenuItem(value:'high',child:Text(tr('عالية','High'))),DropdownMenuItem(value:'urgent',child:Text(tr('عاجلة','Urgent')))],onChanged:(v)=>setState(()=>_priority=v??'normal')),
+    OutlinedButton.icon(onPressed:()async{final d=await showDatePicker(context:context,initialDate:_due??DateTime.now(),firstDate:DateTime(2020),lastDate:DateTime(2100));if(d!=null)setState(()=>_due=d);},icon:const Icon(Icons.event),label:Text(_due==null?tr('تحديد موعد','Set due date'):tr('الموعد: ','Due: ')+_due!.toIso8601String().substring(0,10))),
+  ]))),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:Text(tr('إلغاء','Cancel'))),FilledButton(onPressed:()=>Navigator.pop(context,_title.text.trim().isEmpty?null:_TaskDraft(_title.text.trim(),_description.text.trim(),_assignee,_reviewer,_priority,_due)),child:Text(tr('إنشاء المهمة','Create task')))]);
+}
+String _engagementMimeType(String? extension)=>switch(extension?.toLowerCase()){
+  'pdf'=>'application/pdf','png'=>'image/png','jpg'||'jpeg'=>'image/jpeg',
+  'xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','xls'=>'application/vnd.ms-excel',
+  'docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','doc'=>'application/msword',_=>'application/octet-stream'};
 class _EventDraft{const _EventDraft(this.type,this.title,this.details,this.date);final String type,title,details;final DateTime date;}
 class _EventForm extends StatefulWidget{const _EventForm({required this.locale});final String locale;@override State<_EventForm> createState()=>_EventFormState();}
 class _EventFormState extends State<_EventForm>{
