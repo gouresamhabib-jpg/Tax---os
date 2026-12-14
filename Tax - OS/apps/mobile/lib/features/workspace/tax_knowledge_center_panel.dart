@@ -1,0 +1,456 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/config/app_environment.dart';
+
+class TaxKnowledgeCenterPanel extends StatefulWidget {
+  const TaxKnowledgeCenterPanel({
+    required this.locale,
+    required this.firmId,
+    required this.membershipId,
+    required this.canManage,
+    super.key,
+  });
+
+  final String locale;
+  final String firmId;
+  final String membershipId;
+  final bool canManage;
+
+  @override
+  State<TaxKnowledgeCenterPanel> createState() => _TaxKnowledgeCenterPanelState();
+}
+
+class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
+  late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
+  final _search = TextEditingController();
+  List<Map<String, dynamic>> _types = [];
+  List<Map<String, dynamic>> _documents = [];
+  List<Map<String, dynamic>> _links = [];
+  String? _selectedTypeId;
+  String _category = 'all';
+  bool _loading = true;
+  String? _error;
+
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+
+  static const _documentTypes = <String, String>{
+    'law': 'قانون',
+    'executive_regulation': 'لائحة تنفيذية',
+    'ministerial_decree': 'قرار وزاري',
+    'executive_instruction': 'تعليمات تنفيذية',
+    'circular': 'منشور',
+    'periodical_book': 'كتاب دوري',
+    'official_guidance': 'إرشادات رسمية',
+    'court_ruling': 'حكم قضائي',
+    'other': 'أخرى',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final types = await _db.from('tax_knowledge_tax_types')
+          .select('id, code, name_ar, name_en, sort_order')
+          .eq('firm_id', widget.firmId)
+          .eq('is_active', true)
+          .order('sort_order');
+      final documents = await _db.from('tax_knowledge_documents')
+          .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, summary, verification_status, created_at')
+          .eq('firm_id', widget.firmId)
+          .order('document_year', ascending: false);
+      final links = documents.isEmpty
+          ? <Map<String, dynamic>>[]
+          : List<Map<String, dynamic>>.from(await _db.from('tax_knowledge_document_tax_types')
+              .select('document_id, tax_type_id')
+              .eq('firm_id', widget.firmId));
+      if (!mounted) return;
+      setState(() {
+        _types = List<Map<String, dynamic>>.from(types);
+        _documents = List<Map<String, dynamic>>.from(documents);
+        _links = links;
+        if (_selectedTypeId == null && _types.isNotEmpty) _selectedTypeId = _types.first['id'] as String;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _loading = false; _error = e.toString(); });
+    }
+  }
+
+  List<Map<String, dynamic>> get _visibleDocuments {
+    final q = _search.text.trim().toLowerCase();
+    return _documents.where((doc) {
+      final linked = _links.where((x) => x['document_id'] == doc['id']).map((x) => x['tax_type_id']).toSet();
+      final typeMatches = _selectedTypeId == null || linked.contains(_selectedTypeId);
+      final categoryMatches = _category == 'all' || doc['document_type'] == _category;
+      final haystack = [doc['title'], doc['document_number'], doc['document_year'], doc['issuing_authority'], doc['summary']]
+          .whereType<Object>().join(' ').toLowerCase();
+      return typeMatches && categoryMatches && (q.isEmpty || haystack.contains(q));
+    }).toList();
+  }
+
+  Future<void> _addDocument() async {
+    final draft = await showDialog<_KnowledgeDocumentDraft>(
+      context: context,
+      builder: (_) => _KnowledgeDocumentDialog(locale: widget.locale, types: _types),
+    );
+    if (draft == null) return;
+    try {
+      final row = await _db.from('tax_knowledge_documents').insert({
+        'firm_id': widget.firmId,
+        'document_type': draft.documentType,
+        'title': draft.title,
+        'document_number': _nil(draft.number),
+        'document_year': draft.year,
+        'issuing_authority': _nil(draft.authority),
+        'issued_at': draft.issuedAt?.toIso8601String().substring(0, 10),
+        'effective_from': draft.effectiveFrom?.toIso8601String().substring(0, 10),
+        'effective_to': draft.effectiveTo?.toIso8601String().substring(0, 10),
+        'legal_status': draft.status,
+        'source_url': _nil(draft.sourceUrl),
+        'summary': _nil(draft.summary),
+        'verification_status': draft.verificationStatus,
+        'created_by_membership_id': widget.membershipId,
+      }).select('id').single();
+      await _db.from('tax_knowledge_document_tax_types').insert({
+        'firm_id': widget.firmId,
+        'document_id': row['id'],
+        'tax_type_id': draft.taxTypeId,
+      });
+      await _load();
+      _message(tr('تمت إضافة المستند التشريعي.', 'Legal source added.'));
+    } catch (e) {
+      _message(e.toString(), error: true);
+    }
+  }
+
+  Future<void> _showDocument(Map<String, dynamic> document) async {
+    final articles = await _db.from('tax_knowledge_articles')
+        .select('id, article_number, article_title, article_text, effective_from, effective_to, version_label')
+        .eq('firm_id', widget.firmId)
+        .eq('document_id', document['id'])
+        .order('article_number');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refreshDialog) => AlertDialog(
+          title: Text(document['title']?.toString() ?? ''),
+          content: SizedBox(
+            width: 680,
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                _detail(tr('نوع المستند','Document type'), _documentTypes[document['document_type']] ?? document['document_type'].toString()),
+                _detail(tr('رقم / سنة','Number / year'), '${document['document_number'] ?? '—'} / ${document['document_year'] ?? '—'}'),
+                _detail(tr('جهة الإصدار','Issuing authority'), document['issuing_authority']?.toString() ?? '—'),
+                _detail(tr('السريان','Effective period'), '${document['effective_from'] ?? '—'} → ${document['effective_to'] ?? 'مستمر'}'),
+                _detail(tr('حالة التشريع','Legal status'), _status(document['legal_status'])),
+                _detail(tr('توثيق المصدر','Source verification'), _verification(document['verification_status'])),
+                if ((document['source_url'] ?? '').toString().isNotEmpty)
+                  SelectableText(document['source_url'].toString(), style: const TextStyle(color: Colors.blue)),
+                if ((document['summary'] ?? '').toString().isNotEmpty) _detail(tr('ملخص','Summary'), document['summary'].toString()),
+                const Divider(height: 28),
+                Row(children: [
+                  Expanded(child: Text(tr('مواد القانون المرتبطة','Linked legal articles'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                  TextButton.icon(
+                    onPressed: () async {
+                      final article = await showDialog<_KnowledgeArticleDraft>(
+                        context: context,
+                        builder: (_) => _KnowledgeArticleDialog(locale: widget.locale),
+                      );
+                      if (article == null) return;
+                      try {
+                        await _db.from('tax_knowledge_articles').insert({
+                          'firm_id': widget.firmId,
+                          'document_id': document['id'],
+                          'article_number': article.number,
+                          'article_title': _nil(article.title),
+                          'article_text': _nil(article.text),
+                          'effective_from': article.effectiveFrom?.toIso8601String().substring(0, 10),
+                          'effective_to': article.effectiveTo?.toIso8601String().substring(0, 10),
+                          'version_label': _nil(article.version),
+                        });
+                        final updated = await _db.from('tax_knowledge_articles')
+                            .select('id, article_number, article_title, article_text, effective_from, effective_to, version_label')
+                            .eq('firm_id', widget.firmId).eq('document_id', document['id']).order('article_number');
+                        refreshDialog(() { articles
+                          ..clear()
+                          ..addAll(List<Map<String, dynamic>>.from(updated)); });
+                      } catch (e) { _message(e.toString(), error: true); }
+                    },
+                    icon: const Icon(Icons.add), label: Text(tr('إضافة مادة','Add article')),
+                  ),
+                ]),
+                if (articles.isEmpty) Text(tr('لم تتم إضافة مواد مستقلة لهذا المستند بعد.','No individual articles have been added yet.')),
+                for (final article in articles) Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${tr('المادة','Article')} ${article['article_number']} ${article['article_title'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      if ((article['version_label'] ?? '').toString().isNotEmpty) Text(article['version_label'].toString(), style: Theme.of(context).textTheme.labelSmall),
+                      if ((article['article_text'] ?? '').toString().isNotEmpty) SelectableText(article['article_text'].toString()),
+                      Text('${article['effective_from'] ?? '—'} → ${article['effective_to'] ?? 'مستمر'}', style: Theme.of(context).textTheme.labelSmall),
+                    ]),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق','Close')))],
+        ),
+      ),
+    );
+  }
+
+  Widget _detail(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+      SelectableText(value),
+    ]),
+  );
+
+  String _status(Object? value) => switch (value) {
+    'in_force' => tr('ساري','In force'),
+    'amended' => tr('معدل','Amended'),
+    'repealed' => tr('ملغي','Repealed'),
+    'superseded' => tr('مستبدل','Superseded'),
+    _ => tr('غير محدد','Unknown'),
+  };
+
+  String _verification(Object? value) => switch (value) {
+    'official_source' => tr('مصدر رسمي','Official source'),
+    'verified_copy' => tr('نسخة تمت مراجعتها','Verified copy'),
+    _ => tr('غير موثق بعد','Unverified'),
+  };
+
+  void _message(String value, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(value),
+      backgroundColor: error ? Theme.of(context).colorScheme.error : null,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(tr('تعذر تحميل مركز الأبحاث.','Could not load the research center.')),
+      TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('إعادة المحاولة','Retry'))),
+    ]));
+    final docs = _visibleDocuments;
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tr('مركز الأبحاث والتشريعات الضريبية','Tax Research & Legislation Center'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(tr('القوانين واللوائح والتعليمات والمواد القانونية المرتبطة بكل نوع ضريبة.','Laws, regulations, instructions and linked legal articles by tax type.')),
+          ])),
+          FilledButton.icon(onPressed: _addDocument, icon: const Icon(Icons.add), label: Text(tr('إضافة مصدر','Add source'))),
+        ]),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<String>(
+          value: _selectedTypeId,
+          decoration: InputDecoration(labelText: tr('نوع الضريبة','Tax type'), border: const OutlineInputBorder()),
+          items: _types.map((type) => DropdownMenuItem<String>(
+            value: type['id'] as String,
+            child: Text(ar ? type['name_ar'] as String : type['name_en'] as String),
+          )).toList(),
+          onChanged: (value) => setState(() => _selectedTypeId = value),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: tr('ابحث برقم القانون أو الاسم أو الموضوع...','Search by law number, title or topic...'),
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(onPressed: () { _search.clear(); setState(() {}); }, icon: const Icon(Icons.clear)),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          ChoiceChip(label: Text(tr('الكل','All')), selected: _category == 'all', onSelected: (_) => setState(() => _category = 'all')),
+          for (final entry in _documentTypes.entries)
+            if (entry.key != 'other')
+              ChoiceChip(label: Text(entry.value), selected: _category == entry.key, onSelected: (_) => setState(() => _category = entry.key)),
+        ]),
+        const SizedBox(height: 8),
+        Expanded(child: docs.isEmpty
+          ? Center(child: Text(tr('لا توجد مصادر مسجلة لهذا النوع من الضرائب. أضف أول قانون أو تعليمات.','No sources recorded for this tax type yet. Add the first law or instruction.')))
+          : ListView.separated(
+            itemCount: docs.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final doc = docs[index];
+              return ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.menu_book_outlined)),
+                title: Text(doc['title'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text([
+                  _documentTypes[doc['document_type']] ?? doc['document_type'],
+                  if (doc['document_number'] != null) '${tr('رقم','No.')} ${doc['document_number']}',
+                  if (doc['document_year'] != null) doc['document_year'].toString(),
+                  _status(doc['legal_status']),
+                  _verification(doc['verification_status']),
+                ].join(' • '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => _showDocument(doc),
+              );
+            },
+          )),
+      ]),
+    );
+  }
+}
+
+String? _nil(String value) => value.trim().isEmpty ? null : value.trim();
+
+class _KnowledgeDocumentDraft {
+  const _KnowledgeDocumentDraft({
+    required this.title, required this.documentType, required this.taxTypeId,
+    required this.number, required this.year, required this.authority,
+    required this.issuedAt, required this.effectiveFrom, required this.effectiveTo,
+    required this.status, required this.sourceUrl, required this.summary,
+    required this.verificationStatus,
+  });
+  final String title, documentType, taxTypeId, number, authority, status, sourceUrl, summary, verificationStatus;
+  final int? year;
+  final DateTime? issuedAt, effectiveFrom, effectiveTo;
+}
+
+class _KnowledgeDocumentDialog extends StatefulWidget {
+  const _KnowledgeDocumentDialog({required this.locale, required this.types});
+  final String locale;
+  final List<Map<String, dynamic>> types;
+  @override
+  State<_KnowledgeDocumentDialog> createState() => _KnowledgeDocumentDialogState();
+}
+
+class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
+  final _c = {for (final key in ['title','number','year','authority','source','summary']) key: TextEditingController()};
+  String _type = 'law';
+  String _status = 'unknown';
+  String _verification = 'unverified';
+  String? _taxTypeId;
+  DateTime? _issued, _from, _to;
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+
+  @override
+  void initState() { super.initState(); if (widget.types.isNotEmpty) _taxTypeId = widget.types.first['id'] as String; }
+  @override
+  void dispose() { for (final c in _c.values) { c.dispose(); } super.dispose(); }
+
+  Future<DateTime?> _date(DateTime? initial) => showDatePicker(context: context, initialDate: initial ?? DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2200));
+
+  Widget _field(String key, String label, {int lines = 1, TextInputType? keyboard}) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: TextField(controller: _c[key], maxLines: lines, keyboardType: keyboard, decoration: InputDecoration(labelText: label, border: const OutlineInputBorder())),
+  );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('إضافة مصدر تشريعي','Add legal source')),
+    content: SizedBox(width: 580, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      _field('title', tr('عنوان المستند *','Document title *')),
+      DropdownButtonFormField<String>(value: _taxTypeId, decoration: InputDecoration(labelText: tr('نوع الضريبة','Tax type'), border: const OutlineInputBorder()),
+        items: widget.types.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text(ar ? x['name_ar'] : x['name_en']))).toList(), onChanged: (v) => setState(() => _taxTypeId = v)),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: _type, decoration: InputDecoration(labelText: tr('نوع المستند','Document type'), border: const OutlineInputBorder()),
+        items: _TaxKnowledgeCenterPanelState._documentTypes.entries.map((x) => DropdownMenuItem(value: x.key, child: Text(x.value))).toList(), onChanged: (v) => setState(() => _type = v ?? 'law')),
+      const SizedBox(height: 10),
+      _field('number', tr('رقم القانون / القرار','Law / decree number')),
+      _field('year', tr('السنة','Year'), keyboard: TextInputType.number),
+      _field('authority', tr('جهة الإصدار','Issuing authority')),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        OutlinedButton(onPressed: () async { final d = await _date(_issued); if (d != null) setState(() => _issued = d); }, child: Text(_issued == null ? tr('تاريخ الإصدار','Issue date') : _issued!.toIso8601String().substring(0,10))),
+        OutlinedButton(onPressed: () async { final d = await _date(_from); if (d != null) setState(() => _from = d); }, child: Text(_from == null ? tr('بداية السريان','Effective from') : _from!.toIso8601String().substring(0,10))),
+        OutlinedButton(onPressed: () async { final d = await _date(_to); if (d != null) setState(() => _to = d); }, child: Text(_to == null ? tr('نهاية السريان','Effective to') : _to!.toIso8601String().substring(0,10))),
+      ]),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: _status, decoration: InputDecoration(labelText: tr('الحالة التشريعية','Legal status'), border: const OutlineInputBorder()),
+        items: const [DropdownMenuItem(value:'unknown',child:Text('غير محدد')),DropdownMenuItem(value:'in_force',child:Text('ساري')),DropdownMenuItem(value:'amended',child:Text('معدل')),DropdownMenuItem(value:'repealed',child:Text('ملغي')),DropdownMenuItem(value:'superseded',child:Text('مستبدل'))], onChanged: (v) => setState(() => _status = v ?? 'unknown')),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: _verification, decoration: InputDecoration(labelText: tr('توثيق المصدر','Source verification'), border: const OutlineInputBorder()),
+        items: const [DropdownMenuItem(value:'unverified',child:Text('غير موثق')),DropdownMenuItem(value:'verified_copy',child:Text('نسخة تمت مراجعتها')),DropdownMenuItem(value:'official_source',child:Text('مصدر رسمي'))], onChanged: (v) => setState(() => _verification = v ?? 'unverified')),
+      const SizedBox(height: 10),
+      _field('source', tr('رابط المصدر الرسمي','Official source URL')),
+      _field('summary', tr('ملخص / ملاحظات','Summary / notes'), lines: 3),
+    ]))),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
+      FilledButton(onPressed: () {
+        final title = _c['title']!.text.trim();
+        if (title.isEmpty || _taxTypeId == null) return;
+        Navigator.pop(context, _KnowledgeDocumentDraft(
+          title: title, documentType: _type, taxTypeId: _taxTypeId!,
+          number: _c['number']!.text, year: int.tryParse(_c['year']!.text.trim()),
+          authority: _c['authority']!.text, issuedAt: _issued, effectiveFrom: _from, effectiveTo: _to,
+          status: _status, sourceUrl: _c['source']!.text, summary: _c['summary']!.text,
+          verificationStatus: _verification,
+        ));
+      }, child: Text(tr('حفظ','Save'))),
+    ],
+  );
+}
+
+class _KnowledgeArticleDraft {
+  const _KnowledgeArticleDraft({required this.number, required this.title, required this.text, required this.version, required this.effectiveFrom, required this.effectiveTo});
+  final String number, title, text, version;
+  final DateTime? effectiveFrom, effectiveTo;
+}
+
+class _KnowledgeArticleDialog extends StatefulWidget {
+  const _KnowledgeArticleDialog({required this.locale});
+  final String locale;
+  @override
+  State<_KnowledgeArticleDialog> createState() => _KnowledgeArticleDialogState();
+}
+
+class _KnowledgeArticleDialogState extends State<_KnowledgeArticleDialog> {
+  final _c = {for (final key in ['number','title','text','version']) key: TextEditingController()};
+  DateTime? _from, _to;
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+  @override
+  void dispose() { for (final c in _c.values) { c.dispose(); } super.dispose(); }
+  Future<DateTime?> _date(DateTime? initial) => showDatePicker(context: context, initialDate: initial ?? DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2200));
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('إضافة مادة قانونية','Add legal article')),
+    content: SizedBox(width: 540, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: _c['number'], decoration: InputDecoration(labelText: tr('رقم المادة *','Article number *'), border: const OutlineInputBorder())),
+      const SizedBox(height: 10),
+      TextField(controller: _c['title'], decoration: InputDecoration(labelText: tr('عنوان المادة','Article title'), border: const OutlineInputBorder())),
+      const SizedBox(height: 10),
+      TextField(controller: _c['text'], maxLines: 7, decoration: InputDecoration(labelText: tr('نص المادة','Article text'), border: const OutlineInputBorder())),
+      const SizedBox(height: 10),
+      TextField(controller: _c['version'], decoration: InputDecoration(labelText: tr('الإصدار / التعديل','Version / amendment'), border: const OutlineInputBorder())),
+      Wrap(spacing: 8, children: [
+        OutlinedButton(onPressed: () async { final d = await _date(_from); if (d != null) setState(() => _from = d); }, child: Text(_from == null ? tr('ساري من','Effective from') : _from!.toIso8601String().substring(0,10))),
+        OutlinedButton(onPressed: () async { final d = await _date(_to); if (d != null) setState(() => _to = d); }, child: Text(_to == null ? tr('ساري حتى','Effective to') : _to!.toIso8601String().substring(0,10))),
+      ]),
+    ]))),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
+      FilledButton(onPressed: () { final number = _c['number']!.text.trim(); if (number.isEmpty) return; Navigator.pop(context, _KnowledgeArticleDraft(number:number,title:_c['title']!.text,text:_c['text']!.text,version:_c['version']!.text,effectiveFrom:_from,effectiveTo:_to)); }, child: Text(tr('حفظ المادة','Save article'))),
+    ],
+  );
+}
