@@ -29,6 +29,11 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   List<Map<String, dynamic>> _types = [];
   List<Map<String, dynamic>> _documents = [];
   List<Map<String, dynamic>> _links = [];
+  List<Map<String, dynamic>> _articles = [];
+  final _memoFacts = TextEditingController();
+  final _memoIssue = TextEditingController();
+  final _memoRelief = TextEditingController();
+  String _memoPreview = '';
   String? _selectedTypeId;
   String _category = 'all';
   String _activeTool = 'laws';
@@ -59,6 +64,9 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   @override
   void dispose() {
     _search.dispose();
+    _memoFacts.dispose();
+    _memoIssue.dispose();
+    _memoRelief.dispose();
     super.dispose();
   }
 
@@ -74,6 +82,10 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, summary, verification_status, created_at')
           .eq('firm_id', widget.firmId)
           .order('document_year', ascending: false);
+      final articles = await _db.from('tax_knowledge_articles')
+          .select('id, document_id, article_number, article_title, article_text, effective_from, effective_to, version_label')
+          .eq('firm_id', widget.firmId)
+          .order('article_number');
       final links = documents.isEmpty
           ? <Map<String, dynamic>>[]
           : List<Map<String, dynamic>>.from(await _db.from('tax_knowledge_document_tax_types')
@@ -84,6 +96,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         _types = List<Map<String, dynamic>>.from(types);
         _documents = List<Map<String, dynamic>>.from(documents);
         _links = links;
+        _articles = List<Map<String, dynamic>>.from(articles);
         if (_selectedTypeId == null && _types.isNotEmpty) _selectedTypeId = _types.first['id'] as String;
         _loading = false;
       });
@@ -99,9 +112,14 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       final linked = _links.where((x) => x['document_id'] == doc['id']).map((x) => x['tax_type_id']).toSet();
       final typeMatches = _selectedTypeId == null || linked.contains(_selectedTypeId);
       final categoryMatches = _category == 'all' || doc['document_type'] == _category;
-      final haystack = [doc['title'], doc['document_number'], doc['document_year'], doc['issuing_authority'], doc['summary']]
+      final linkedArticles = _articles.where((a) => a['document_id'] == doc['id']);
+      final articleText = linkedArticles.map((a) => [a['article_number'], a['article_title'], a['article_text'], a['version_label']].whereType<Object>().join(' ')).join(' ');
+      final haystack = [doc['title'], doc['document_number'], doc['document_year'], doc['issuing_authority'], doc['summary'], articleText]
           .whereType<Object>().join(' ').toLowerCase();
-      return typeMatches && categoryMatches && (q.isEmpty || haystack.contains(q));
+      final toolMatches = _activeTool != 'instructions' || const {'executive_instruction','circular','periodical_book','official_guidance'}.contains(doc['document_type']);
+      final lawMatches = _activeTool != 'laws' || const {'law','executive_regulation','ministerial_decree'}.contains(doc['document_type']);
+      final articleMatches = _activeTool != 'articles' || linkedArticles.isNotEmpty;
+      return typeMatches && categoryMatches && toolMatches && lawMatches && articleMatches && (q.isEmpty || haystack.contains(q));
     }).toList();
   }
 
@@ -319,9 +337,28 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
               ChoiceChip(label: Text(entry.value), selected: _category == entry.key, onSelected: (_) => setState(() => _category = entry.key)),
         ]),
         const SizedBox(height: 8),
-        if (_activeTool == 'memo') Padding(padding: const EdgeInsets.all(12), child: Text(tr('مساعد إعداد المذكرات: سيُبنى على وقائع الحالة والمصادر القانونية والسوابق المرتبطة. هذه المرحلة تعرض هيكل الأقسام فقط؛ لم يتم تفعيل توليد المذكرات آليًا بعد.','Memo assistant: drafting will use case facts, legal sources and linked precedents. This stage exposes the section; automated drafting is not enabled yet.'))),
-        if (_activeTool == 'articles') Padding(padding: const EdgeInsets.all(12), child: Text(tr('مواد القانون وتعديلاتها: افتح أي مصدر تشريعي لإضافة المواد وتحديد فترات سريان كل إصدار.','Articles & amendments: open a legal source to add articles and define each version validity period.'))),
-        if (_activeTool == 'search') Padding(padding: const EdgeInsets.all(8), child: Text(tr('البحث الحالي نصي في العناوين والأرقام والملخصات، وليس بحثًا دلاليًا بالذكاء الاصطناعي.','Current search is text-based across titles, numbers and summaries, not semantic AI search.'))),
+            if (_activeTool == 'memo') Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(tr('مساعد إعداد مذكرة ضريبية — مسودة منظمة','Tax memorandum assistant — structured draft'), style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          TextField(controller: _memoIssue, decoration: InputDecoration(labelText: tr('موضوع النزاع','Dispute subject'), border: const OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: _memoFacts, maxLines: 3, decoration: InputDecoration(labelText: tr('وقائع الحالة والمستندات','Case facts and documents'), border: const OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: _memoRelief, decoration: InputDecoration(labelText: tr('الطلبات الختامية','Requested relief'), border: const OutlineInputBorder())),
+          const SizedBox(height: 8),
+          Align(alignment: AlignmentDirectional.centerEnd, child: FilledButton.icon(onPressed: () => setState(() => _memoPreview = [
+            tr('مذكرة بدفاع','Tax Defense Memorandum'),
+            '\\n${tr('أولاً: موضوع النزاع','I. Dispute subject')}: ${_memoIssue.text.trim()}',
+            '\\n${tr('ثانياً: الوقائع','II. Facts')}: ${_memoFacts.text.trim()}',
+            '\\n${tr('ثالثاً: الأساس القانوني','III. Legal basis')}: ${tr('يُستكمل بعد مراجعة النصوص القانونية السارية والمصادر الموثقة أدناه.','To be completed after reviewing current legal texts and verified sources below.')}',
+            '\\n${tr('رابعاً: الطلبات','IV. Requested relief')}: ${_memoRelief.text.trim()}',
+            '\\n${tr('المصادر المطلوب مراجعتها','Sources to verify')}: ${docs.map((d) => d['title']).join('؛ ')}',
+            '\\n${tr('تنبيه: هذه مسودة تنظيمية وليست رأياً قانونياً نهائياً. يجب التحقق من النصوص وتواريخ السريان قبل الإيداع.','Note: This is an organizational draft, not a final legal opinion. Verify legal texts and effective dates before filing.')}',
+          ].join('')), icon: const Icon(Icons.auto_awesome), label: Text(tr('إنشاء مسودة أولية','Generate draft')))),
+          if (_memoPreview.isNotEmpty) SelectableText(_memoPreview),
+        ]))),
+        if (_activeTool == 'articles') Padding(padding: const EdgeInsets.all(12), child: Text(tr('يعرض هذا القسم المصادر التي تحتوي على مواد قانونية مسجلة. افتح المصدر لإضافة مادة أو مراجعة تاريخ سريانها وإصدارها.','This section filters sources with recorded legal articles. Open a source to add an article or review its effective dates and version.'))),
+        if (_activeTool == 'search') Padding(padding: const EdgeInsets.all(8), child: Text(tr('بحث نصي داخل أسماء المصادر وأرقامها وملخصاتها ونصوص المواد المسجلة. لا يُعد بحثاً دلالياً أو رأياً قانونياً آلياً.','Text search across source names, numbers, summaries and saved article text. This is not semantic search or automated legal advice.'))),
         Expanded(child: docs.isEmpty
           ? Center(child: Text(tr('لا توجد مصادر مسجلة لهذا النوع من الضرائب. أضف أول قانون أو تعليمات.','No sources recorded for this tax type yet. Add the first law or instruction.')))
           : ListView.separated(
