@@ -442,27 +442,27 @@ class _AppealCaseDetails extends StatelessWidget {
           Text(entry.key, style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 3), SelectableText(entry.value!), const SizedBox(height: 12),
         ]],
-      ))),
-          const Divider(height: 26),
-          Row(children: [
-            Expanded(child: Text(tr('المستندات والمرفقات', 'Documents and attachments'),
-              style: const TextStyle(fontWeight: FontWeight.bold))),
-            TextButton.icon(onPressed: onUpload, icon: const Icon(Icons.upload_file),
-              label: Text(tr('إرفاق مستند', 'Attach document'))),
-          ]),
-          if (documents.isEmpty) Text(tr('لا توجد مرفقات لهذه الحالة.', 'No attachments for this case.')),
-          for (final document in documents)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.description_outlined),
-              title: Text(document['file_name']?.toString() ?? ''),
-              subtitle: Text(_formatAttachmentSize(document['file_size'] as int?)),
-              trailing: IconButton(
-                tooltip: tr('فتح المستند', 'Open document'),
-                onPressed: () => onOpen(document['storage_path'] as String),
-                icon: const Icon(Icons.open_in_new),
-              ),
+        const Divider(height: 26),
+        Row(children: [
+          Expanded(child: Text(tr('المستندات والمرفقات', 'Documents and attachments'),
+            style: const TextStyle(fontWeight: FontWeight.bold))),
+          TextButton.icon(onPressed: onUpload, icon: const Icon(Icons.upload_file),
+            label: Text(tr('إرفاق مستند', 'Attach document'))),
+        ]),
+        if (documents.isEmpty) Text(tr('لا توجد مرفقات لهذه الحالة.', 'No attachments for this case.')),
+        for (final document in documents)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.description_outlined),
+            title: Text(document['file_name']?.toString() ?? ''),
+            subtitle: Text(_formatAttachmentSize(document['file_size'] as int?)),
+            trailing: IconButton(
+              tooltip: tr('فتح المستند', 'Open document'),
+              onPressed: () => onOpen(document['storage_path'] as String),
+              icon: const Icon(Icons.open_in_new),
             ),
+          ),
+      ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إغلاق','Close'))),
         FilledButton.icon(onPressed: onEdit, icon: const Icon(Icons.edit), label: Text(tr('تعديل','Edit'))),
