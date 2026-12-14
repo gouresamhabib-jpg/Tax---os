@@ -66,14 +66,27 @@ Deno.serve(async (req: Request) => {
     const sourceUrl = safeOfficialUrl(candidate.source_url);
     if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the approved official domain" }), { status: 400, headers });
 
-    const response = await fetch(sourceUrl.href, {
-      redirect: "follow",
-      headers: { "User-Agent": "TaxOS Official Legal Source Importer/1.0", "Accept": "application/pdf,text/html,application/xhtml+xml" },
-      signal: AbortSignal.timeout(25000),
-    });
-    if (!response.ok) throw new Error("Official source returned HTTP " + response.status);
-    const finalUrl = safeOfficialUrl(response.url);
-    if (!finalUrl) throw new Error("The source redirected outside the approved official domain");
+    let currentUrl = sourceUrl;
+    let response: Response | null = null;
+    for (let hop = 0; hop <= 4; hop++) {
+      response = await fetch(currentUrl.href, {
+        redirect: "manual",
+        headers: { "User-Agent": "TaxOS Official Legal Source Importer/1.0", "Accept": "application/pdf,text/html,application/xhtml+xml" },
+        signal: AbortSignal.timeout(25000),
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location || hop === 4) throw new Error("Invalid or excessive redirect from official source");
+        const nextUrl = safeOfficialUrl(new URL(location, currentUrl).href);
+        if (!nextUrl) throw new Error("The source redirected outside the approved official domain");
+        currentUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
+    if (!response || !response.ok) throw new Error("Official source returned HTTP " + (response?.status ?? "unknown"));
+    const finalUrl = safeOfficialUrl(currentUrl.href);
+    if (!finalUrl) throw new Error("The source URL is outside the approved official domain");
     const contentLength = Number(response.headers.get("content-length") ?? "0");
     if (contentLength > MAX_BYTES) throw new Error("Document exceeds the 20 MB import limit");
     const bytes = new Uint8Array(await response.arrayBuffer());
