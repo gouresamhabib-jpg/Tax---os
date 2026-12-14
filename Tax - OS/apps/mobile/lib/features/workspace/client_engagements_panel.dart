@@ -128,7 +128,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
         'title':draft.title,'description':_nil(draft.description),'status':'todo','priority':draft.priority,
         'assignee_membership_id':draft.assignee,'reviewer_membership_id':draft.reviewer,
         'created_by_membership_id':widget.membershipId,'updated_by_membership_id':widget.membershipId,
-        'due_at':draft.due==null?null:draft.due!.toUtc().toIso8601String()
+        'due_at':draft.due==null?null:DateTime.utc(draft.due!.year,draft.due!.month,draft.due!.day).toIso8601String()
       });
       _msg(tr('تم إنشاء المهمة وربطها بملف العمل.','Task created and linked to the engagement.'));
     }on PostgrestException catch(e){_msg(e.message,error:true);}
