@@ -46,7 +46,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     try {
       final results = await Future.wait([
         _db.from('tax_import_sources').select('id, source_name, base_url, is_active, last_scanned_at, last_scan_status').eq('firm_id', widget.firmId).order('created_at'),
-        _db.from('tax_import_candidates').select('id, source_id, title, source_url, discovered_from_url, detected_document_type, content_type, status, discovered_at, review_notes').eq('firm_id', widget.firmId).order('discovered_at', ascending: false),
+        _db.from('tax_import_candidates').select('id, source_id, title, source_url, discovered_from_url, detected_document_type, content_type, status, discovered_at, review_notes, imported_document_id').eq('firm_id', widget.firmId).order('discovered_at', ascending: false),
         _db.from('tax_knowledge_tax_types').select('id, name_ar, name_en').eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order'),
       ]);
       if (!mounted) return;
@@ -83,6 +83,49 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       _message(e.toString(), error: true);
     } finally {
       if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  Future<void> _viewExtractedText(Map<String, dynamic> candidate) async {
+    try {
+      final documentId = candidate['imported_document_id'];
+      if (documentId == null) return;
+      final document = await _db.from('tax_knowledge_documents')
+          .select('title, extracted_text, summary, storage_path')
+          .eq('firm_id', widget.firmId).eq('id', documentId).single();
+      if (!mounted) return;
+      final textValue = document['extracted_text']?.toString();
+      final summary = document['summary']?.toString();
+      final storagePath = document['storage_path']?.toString();
+      String? signedUrl;
+      if (storagePath != null && storagePath.isNotEmpty) {
+        final signed = await Supabase.instance.client.storage
+            .from('tax-legal-sources').createSignedUrl(storagePath, 600);
+        signedUrl = signed;
+      }
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (context) => AlertDialog(
+        title: Text(document['title']?.toString() ?? tr('المستند','Document')),
+        content: SizedBox(
+          width: 700,
+          child: SingleChildScrollView(child: SelectableText(
+            (textValue?.isNotEmpty == true)
+                ? textValue!
+                : (summary ?? tr('لم يتم استخراج نص قابل للبحث. قد يحتاج الملف إلى OCR.','No searchable text was extracted. OCR may be required.')),
+          )),
+        ),
+        actions: [
+          if (signedUrl != null)
+            TextButton.icon(
+              onPressed: () => launchUrl(Uri.parse(signedUrl!), mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.open_in_new),
+              label: Text(tr('فتح الملف الأصلي','Open original file')),
+            ),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إغلاق','Close'))),
+        ],
+      ));
+    } catch (e) {
+      _message(e.toString(), error: true);
     }
   }
 
@@ -237,7 +280,11 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
                 trailing: pending && widget.canManage ? Wrap(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(tooltip: tr('اعتماد','Approve'), onPressed: () => _review(item, approve: true), icon: const Icon(Icons.check_circle_outline, color: Colors.green)),
                   IconButton(tooltip: tr('استبعاد','Reject'), onPressed: () => _review(item, approve: false), icon: const Icon(Icons.remove_circle_outline)),
-                ]) : null,
+                ]) : item['status'] == 'imported' ? IconButton(
+                  tooltip: tr('عرض النص والملف المحفوظ','View extracted text and stored file'),
+                  onPressed: () => _viewExtractedText(item),
+                  icon: const Icon(Icons.description_outlined),
+                ) : null,
               );
             },
           )),
