@@ -185,6 +185,11 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                 if ((document['summary'] ?? '').toString().isNotEmpty) _detail(tr('ملخص','Summary'), document['summary'].toString()),
                 const Divider(height: 28),
                 Row(children: [
+                  Expanded(child: Text(tr('ربط حالات المثل والسوابق','Link similar cases & precedents'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                  OutlinedButton.icon(onPressed: () => _manageCaseLinks(document), icon: const Icon(Icons.link), label: Text(tr('إدارة الروابط','Manage links'))),
+                ]),
+                const Divider(height: 28),
+                Row(children: [
                   Expanded(child: Text(tr('مواد القانون المرتبطة','Linked legal articles'), style: const TextStyle(fontWeight: FontWeight.bold))),
                   TextButton.icon(
                     onPressed: () async {
@@ -235,6 +240,102 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       ),
     );
   }
+
+
+  Future<void> _manageCaseLinks(Map<String, dynamic> document) async {
+    try {
+      final cases = List<Map<String, dynamic>>.from(await _db.from('tax_appeal_cases')
+          .select('id, title, tax_type, case_date')
+          .eq('firm_id', widget.firmId).order('case_date', ascending: false));
+      final articles = List<Map<String, dynamic>>.from(await _db.from('tax_knowledge_articles')
+          .select('id, article_number, article_title')
+          .eq('firm_id', widget.firmId).eq('document_id', document['id']).order('article_number'));
+      var linked = List<Map<String, dynamic>>.from(await _db.from('tax_appeal_case_knowledge_links')
+          .select('id, appeal_case_id, knowledge_article_id, relation_type, notes')
+          .eq('firm_id', widget.firmId).eq('knowledge_document_id', document['id']));
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) {
+          String? caseId;
+          String? articleId;
+          String relation = 'legal_basis';
+          final notes = TextEditingController();
+          return AlertDialog(
+            title: Text(tr('ربط السوابق بالمصدر التشريعي', 'Link precedents to this legal source')),
+            content: SizedBox(width: 620, child: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('الروابط الحالية', 'Current links'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                if (linked.isEmpty) Text(tr('لا توجد سوابق مرتبطة بهذا المصدر.', 'No precedents linked to this source yet.')),
+                for (final link in linked)
+                  ListTile(dense: true, contentPadding: EdgeInsets.zero,
+                    title: Text(cases.firstWhere((x) => x['id'] == link['appeal_case_id'], orElse: () => {'title': tr('حالة غير متاحة', 'Unavailable case')})['title'].toString()),
+                    subtitle: Text(_relationLabel(link['relation_type']) + ((link['notes'] ?? '').toString().isEmpty ? '' : ' • ' + link['notes'].toString())),
+                    trailing: widget.canManage ? IconButton(icon: const Icon(Icons.link_off), tooltip: tr('حذف الربط','Remove link'), onPressed: () async {
+                      try {
+                        await _db.from('tax_appeal_case_knowledge_links').delete().eq('id', link['id']).eq('firm_id', widget.firmId);
+                        final rows = await _db.from('tax_appeal_case_knowledge_links').select('id, appeal_case_id, knowledge_article_id, relation_type, notes').eq('firm_id', widget.firmId).eq('knowledge_document_id', document['id']);
+                        refresh(() => linked = List<Map<String, dynamic>>.from(rows));
+                      } catch (e) { _message(e.toString(), error: true); }
+                    }) : null),
+                const Divider(),
+                Text(tr('إضافة ربط جديد', 'Add a new link'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  decoration: InputDecoration(labelText: tr('حالة المثل / السابقة', 'Appeal precedent')),
+                  items: cases.map((item) => DropdownMenuItem<String>(value: item['id'] as String, child: Text(item['title'].toString(), overflow: TextOverflow.ellipsis))).toList(),
+                  onChanged: (value) => caseId = value),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  decoration: InputDecoration(labelText: tr('المادة المرتبطة (اختياري)', 'Related article (optional)')),
+                  items: [DropdownMenuItem<String>(value: '__none__', child: Text(tr('المصدر بالكامل','Entire source'))), ...articles.map((a) => DropdownMenuItem<String>(value: a['id'] as String, child: Text(tr('المادة ','Article ') + a['article_number'].toString())))],
+                  onChanged: (value) => articleId = value == '__none__' ? null : value),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: relation,
+                  decoration: InputDecoration(labelText: tr('طبيعة الارتباط', 'Relationship')),
+                  items: [
+                    DropdownMenuItem(value: 'legal_basis', child: Text(tr('أساس قانوني','Legal basis'))),
+                    DropdownMenuItem(value: 'interpretation', child: Text(tr('تفسير','Interpretation'))),
+                    DropdownMenuItem(value: 'procedure', child: Text(tr('إجراء','Procedure'))),
+                    DropdownMenuItem(value: 'similar_reference', child: Text(tr('حالة مماثلة','Similar reference'))),
+                    DropdownMenuItem(value: 'contrary_reference', child: Text(tr('سابقة مخالفة','Contrary reference'))),
+                  ],
+                  onChanged: (value) => relation = value ?? 'legal_basis'),
+                const SizedBox(height: 8),
+                TextField(controller: notes, maxLines: 2, decoration: InputDecoration(labelText: tr('ملاحظات على الارتباط (اختياري)', 'Link notes (optional)'))),
+              ]))),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق','Close'))),
+              FilledButton(onPressed: cases.isEmpty ? null : () async {
+                if (caseId == null) { _message(tr('اختر حالة أولاً.','Select a precedent first.'), error: true); return; }
+                try {
+                  await _db.from('tax_appeal_case_knowledge_links').insert({
+                    'firm_id': widget.firmId, 'appeal_case_id': caseId,
+                    'knowledge_document_id': document['id'], 'knowledge_article_id': articleId,
+                    'relation_type': relation, 'notes': _nil(notes.text),
+                    'created_by_membership_id': widget.membershipId,
+                  });
+                  final rows = await _db.from('tax_appeal_case_knowledge_links').select('id, appeal_case_id, knowledge_article_id, relation_type, notes').eq('firm_id', widget.firmId).eq('knowledge_document_id', document['id']);
+                  refresh(() => linked = List<Map<String, dynamic>>.from(rows));
+                  notes.clear();
+                  _message(tr('تم ربط السابقة بالمصدر.','Precedent linked to source.'));
+                } catch (e) { _message(e.toString(), error: true); }
+              }, child: Text(tr('حفظ الربط','Save link'))),
+            ],
+          );
+        },
+      ));
+    } catch (e) { _message(e.toString(), error: true); }
+  }
+
+  String _relationLabel(Object? value) => switch (value) {
+    'legal_basis' => tr('أساس قانوني','Legal basis'),
+    'interpretation' => tr('تفسير','Interpretation'),
+    'procedure' => tr('إجراء','Procedure'),
+    'similar_reference' => tr('حالة مماثلة','Similar reference'),
+    'contrary_reference' => tr('سابقة مخالفة','Contrary reference'),
+    _ => value?.toString() ?? '',
+  };
 
   Widget _detail(String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
@@ -295,15 +396,19 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           FilledButton.icon(onPressed: _addDocument, icon: const Icon(Icons.add), label: Text(tr('إضافة مصدر','Add source'))),
         ]),
         const SizedBox(height: 16),
-        DropdownButtonFormField<String>(
-          initialValue: _selectedTypeId,
-          decoration: InputDecoration(labelText: tr('نوع الضريبة','Tax type'), border: const OutlineInputBorder()),
-          items: _types.map((type) => DropdownMenuItem<String>(
-            value: type['id'] as String,
-            child: Text(ar ? type['name_ar'] as String : type['name_en'] as String),
-          )).toList(),
-          onChanged: (value) => setState(() => _selectedTypeId = value),
-        ),
+        Text(tr('اختر نوع الضريبة','Select a tax type'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final type in _types)
+            SizedBox(width: 205, child: Card(
+              color: _selectedTypeId == type['id'] ? Theme.of(context).colorScheme.secondaryContainer : null,
+              child: InkWell(onTap: () => setState(() => _selectedTypeId = type['id'] as String), child: Padding(
+                padding: const EdgeInsets.all(14), child: Row(children: [
+                  const Icon(Icons.account_balance_outlined, size: 20), const SizedBox(width: 8),
+                  Expanded(child: Text(ar ? type['name_ar'] as String : type['name_en'] as String, style: const TextStyle(fontWeight: FontWeight.w700))),
+                  if (_selectedTypeId == type['id']) const Icon(Icons.check_circle, size: 18),
+                ]))))),
+        ]),
         const SizedBox(height: 14),
         Text(tr('الأقسام الستة داخل كل نوع ضريبة','Six tools within each tax type'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
