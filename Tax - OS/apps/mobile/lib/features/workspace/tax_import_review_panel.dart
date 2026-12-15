@@ -100,6 +100,55 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     } catch (e) { _message(e.toString(), error: true); }
   }
 
+
+  Future<void> _deleteSource(Map<String, dynamic> source) async {
+    try {
+      final linked = await _db.from('tax_import_candidates')
+          .select('id')
+          .eq('firm_id', widget.firmId)
+          .eq('source_id', source['id']);
+      if (!mounted) return;
+      final count = (linked as List).length;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('حذف المصدر الرسمي؟', 'Delete official source?')),
+          content: Text(count == 0
+              ? tr(
+                  'سيتم حذف هذا المصدر من قائمة المواقع الرسمية. هل تريد المتابعة؟',
+                  'This official website will be removed from the registered sources. Continue?',
+                )
+              : tr(
+                  'سيتم حذف هذا المصدر وكذلك ${count} من سجلات الاكتشاف المرتبطة به. المستندات القانونية المحفوظة في المكتبة وملفاتها لن تُحذف. هل تريد المتابعة؟',
+                  'This source and its ${count} linked discovery records will be deleted. Legal documents already saved in the library and their files will not be deleted. Continue?',
+                )),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr('إلغاء', 'Cancel')),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('حذف المصدر', 'Delete source')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      await _db.from('tax_import_sources')
+          .delete()
+          .eq('firm_id', widget.firmId)
+          .eq('id', source['id']);
+      await _load();
+      _message(tr('تم حذف المصدر.', 'Source deleted.'));
+    } catch (e) {
+      _message(e.toString(), error: true);
+    }
+  }
+
   Future<void> _editCandidate(Map<String, dynamic> candidate) async {
     final draft = await showDialog<_CandidateDraft>(
       context: context,
@@ -333,6 +382,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
             isThreeLine: true,
             trailing: widget.canManage ? Wrap(children: [
               IconButton(tooltip: tr('تعديل المصدر','Edit source'), onPressed: () => _editSource(source), icon: const Icon(Icons.edit_outlined)),
+              IconButton(tooltip: tr('حذف المصدر','Delete source'), onPressed: () => _deleteSource(source), icon: const Icon(Icons.delete_outline, color: Colors.red)),
               IconButton(tooltip: tr('فحص الآن','Scan now'), onPressed: _scanning || source['is_active'] != true ? null : () => _scan(source),
                 icon: _scanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync)),
             ]) : null,
