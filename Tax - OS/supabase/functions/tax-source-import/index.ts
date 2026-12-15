@@ -25,7 +25,7 @@ function cleanHtml(input: string): string {
 }
 function normalizeOfficialHost(hostname: string): string {
   // Treat the apex host and its www alias as the same registered government site.
-  return hostname.toLowerCase().replace(/^www\\./, "");
+  return hostname.toLowerCase().replace(/^www\./, "");
 }
 function safeSourceUrl(value: string, allowedHost: string): URL | null {
   try {
