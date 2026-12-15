@@ -23,10 +23,20 @@ function cleanHtml(input: string): string {
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n")
     .trim();
 }
+function normalizeOfficialHost(hostname: string): string {
+  // Treat the apex host and its www alias as the same registered government site.
+  return hostname.toLowerCase().replace(/^www\\./, "");
+}
 function safeSourceUrl(value: string, allowedHost: string): URL | null {
   try {
     const u = new URL(value);
-    if (u.protocol !== "https:" || u.hostname !== allowedHost || !u.hostname.endsWith(".gov.eg")) return null;
+    const normalizedAllowedHost = normalizeOfficialHost(allowedHost);
+    const normalizedCandidateHost = normalizeOfficialHost(u.hostname);
+    if (
+      u.protocol !== "https:" ||
+      normalizedCandidateHost !== normalizedAllowedHost ||
+      !normalizedCandidateHost.endsWith(".gov.eg")
+    ) return null;
     if (u.username || u.password) return null;
     return u;
   } catch { return null; }
