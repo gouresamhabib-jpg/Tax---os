@@ -23,11 +23,11 @@ function classify(title: string, url: string): string {
   if (/دليل|إرشادات|ارشادات/.test(s)) return "official_guidance";
   return "other";
 }
-function allowedUrl(raw: string, base: string): URL | null {
+function allowedUrl(raw: string, base: string, allowedHost: string): URL | null {
   try {
     const u = new URL(raw, base);
-    if (u.protocol !== "https:") return null;
-    if (!["eta.gov.eg", "www.eta.gov.eg"].includes(u.hostname)) return null;
+    if (u.protocol !== "https:" || u.hostname !== allowedHost) return null;
+    if (u.username || u.password || u.hostname === "localhost" || /^\\d+(\\.\\d+){3}$/.test(u.hostname)) return null;
     u.hash = "";
     return u;
   } catch { return null; }
@@ -54,11 +54,11 @@ Deno.serve(async (req: Request) => {
     const { data: source, error: sourceError } = await admin.from("tax_import_sources").select("id, base_url, source_name, is_active").eq("firm_id", firm_id).eq("id", source_id).single();
     if (sourceError || !source || !source.is_active) return new Response(JSON.stringify({ error: "Active source not found" }), { status: 404, headers: { ...cors, "Content-Type": "application/json" } });
 
-    const root = allowedUrl(source.base_url, source.base_url);
+    const root = allowedUrl(source.base_url, source.base_url, new URL(source.base_url).hostname);
     if (!root) return new Response(JSON.stringify({ error: "Source URL is not allowlisted" }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
     const pageUrls = new Map<string, string>([[root.href, source.source_name]]);
     const fetchHtml = async (u: string) => {
-      let current = allowedUrl(u, root.href);
+      let current = allowedUrl(u, root.href, root.hostname);
       if (!current) throw new Error("Page URL is outside the approved official domain");
       let response: Response | null = null;
       for (let hop = 0; hop <= 4; hop++) {
@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
           if (!location || hop === 4) throw new Error("Invalid or excessive redirect from official source");
-          const next = allowedUrl(location, current.href);
+          const next = allowedUrl(location, current.href, root.hostname);
           if (!next) throw new Error("Official source redirected outside the approved ETA domain");
           current = next;
           continue;
@@ -90,7 +90,7 @@ Deno.serve(async (req: Request) => {
     const linkPattern = /<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
     let match: RegExpExecArray | null;
     while ((match = linkPattern.exec(rootHtml)) !== null) {
-      const u = allowedUrl(match[1], root.href);
+      const u = allowedUrl(match[1], root.href, root.hostname);
       const title = htmlText(match[2]);
       if (!u || !title) continue;
       const isPdf = /\.pdf($|\?)/i.test(u.pathname + u.search);
@@ -109,7 +109,7 @@ Deno.serve(async (req: Request) => {
         const html = pageUrl === root.href ? rootHtml : await fetchHtml(pageUrl);
         linkPattern.lastIndex = 0;
         while ((match = linkPattern.exec(html)) !== null) {
-          const u = allowedUrl(match[1], pageUrl);
+          const u = allowedUrl(match[1], pageUrl, root.hostname);
           const title = htmlText(match[2]);
           if (!u || !title) continue;
           const pdf = /\.pdf($|\?)/i.test(u.pathname + u.search);
