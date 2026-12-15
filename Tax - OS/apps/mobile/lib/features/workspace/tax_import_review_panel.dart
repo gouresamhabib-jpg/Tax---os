@@ -277,7 +277,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
                 subtitle: Text('${_documentType(item['detected_document_type'].toString())} • ${_status(item['status'].toString())}\n${item['source_url']}', maxLines: 3, overflow: TextOverflow.ellipsis),
                 isThreeLine: true,
                 onTap: () => launchUrl(Uri.parse(item['source_url'].toString()), mode: LaunchMode.externalApplication),
-                trailing: pending && widget.canManage ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+                trailing: pending && widget.canManage ? Wrap(children: [
                   IconButton(tooltip: tr('اعتماد','Approve'), onPressed: () => _review(item, approve: true), icon: const Icon(Icons.check_circle_outline, color: Colors.green)),
                   IconButton(tooltip: tr('استبعاد','Reject'), onPressed: () => _review(item, approve: false), icon: const Icon(Icons.remove_circle_outline)),
                 ]) : item['status'] == 'imported' ? IconButton(
