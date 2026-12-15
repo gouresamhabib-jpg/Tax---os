@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'tax_appeal_cases_panel.dart';
@@ -79,7 +81,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           .eq('is_active', true)
           .order('sort_order');
       final documents = await _db.from('tax_knowledge_documents')
-          .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, summary, verification_status, created_at')
+          .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, storage_path, summary, verification_status, created_at')
           .eq('firm_id', widget.firmId)
           .order('document_year', ascending: false);
       final articles = await _db.from('tax_knowledge_articles')
@@ -130,7 +132,21 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     );
     if (draft == null) return;
     try {
+      final documentId = const Uuid().v4();
+      String? storagePath;
+      if (draft.file != null) {
+        final bytes = draft.file!.bytes;
+        if (bytes == null || bytes.isEmpty || bytes.length > 20 * 1024 * 1024) {
+          throw Exception(tr('تعذر قراءة الملف أو أنه أكبر من 20 ميجابايت.','Could not read the file or it exceeds 20 MB.'));
+        }
+        storagePath = '${widget.firmId}/$documentId/original.pdf';
+        await Supabase.instance.client.storage.from('tax-legal-sources').uploadBinary(
+          storagePath, bytes,
+          fileOptions: const FileOptions(contentType: 'application/pdf', upsert: false),
+        );
+      }
       final row = await _db.from('tax_knowledge_documents').insert({
+        'id': documentId,
         'firm_id': widget.firmId,
         'document_type': draft.documentType,
         'title': draft.title,
@@ -142,6 +158,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         'effective_to': draft.effectiveTo?.toIso8601String().substring(0, 10),
         'legal_status': draft.status,
         'source_url': _nil(draft.sourceUrl),
+        'storage_path': storagePath,
         'summary': _nil(draft.summary),
         'verification_status': draft.verificationStatus,
         'created_by_membership_id': widget.membershipId,
@@ -184,6 +201,18 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                 _detail(tr('توثيق المصدر','Source verification'), _verification(document['verification_status'])),
                 if ((document['source_url'] ?? '').toString().isNotEmpty)
                   SelectableText(document['source_url'].toString(), style: const TextStyle(color: Colors.blue)),
+                if ((document['storage_path'] ?? '').toString().isNotEmpty)
+                  Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        final url = await Supabase.instance.client.storage.from('tax-legal-sources')
+                            .createSignedUrl(document['storage_path'].toString(), 600);
+                        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                      } catch (e) { _message(e.toString(), error: true); }
+                    },
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: Text(tr('فتح الملف المرفق','Open attached PDF')),
+                  )),
                 if ((document['summary'] ?? '').toString().isNotEmpty) _detail(tr('ملخص','Summary'), document['summary'].toString()),
                 const Divider(height: 28),
                 Row(children: [
@@ -501,10 +530,11 @@ class _KnowledgeDocumentDraft {
     required this.number, required this.year, required this.authority,
     required this.issuedAt, required this.effectiveFrom, required this.effectiveTo,
     required this.status, required this.sourceUrl, required this.summary,
-    required this.verificationStatus,
+    required this.verificationStatus, required this.file,
   });
   final String title, documentType, number, authority, status, sourceUrl, summary, verificationStatus;
   final List<String> taxTypeIds;
+  final PlatformFile? file;
   final int? year;
   final DateTime? issuedAt, effectiveFrom, effectiveTo;
 }
@@ -524,6 +554,7 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
   String _verification = 'unverified';
   final Set<String> _taxTypeIds = {};
   DateTime? _issued, _from, _to;
+  PlatformFile? _file;
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
@@ -591,6 +622,20 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
         items: const [DropdownMenuItem(value:'unverified',child:Text('غير موثق')),DropdownMenuItem(value:'verified_copy',child:Text('نسخة تمت مراجعتها')),DropdownMenuItem(value:'official_source',child:Text('مصدر رسمي'))], onChanged: (v) => setState(() => _verification = v ?? 'unverified')),
       const SizedBox(height: 10),
       _field('source', tr('رابط المصدر الرسمي','Official source URL')),
+      const SizedBox(height: 8),
+      Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(
+        onPressed: () async {
+          final result = await FilePicker.platform.pickFiles(
+            type: FileType.custom, allowedExtensions: ['pdf'], withData: true,
+          );
+          if (result != null && result.files.isNotEmpty) {
+            final picked = result.files.single;
+            if (picked.size <= 20 * 1024 * 1024) setState(() => _file = picked);
+          }
+        },
+        icon: const Icon(Icons.attach_file),
+        label: Text(_file == null ? tr('إرفاق ملف PDF (حتى 20 ميجابايت)','Attach PDF (up to 20 MB)') : _file!.name),
+      )),
       _field('summary', tr('ملخص / ملاحظات','Summary / notes'), lines: 3),
     ]))),
     actions: [
@@ -603,7 +648,7 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
           number: _c['number']!.text, year: int.tryParse(_c['year']!.text.trim()),
           authority: _c['authority']!.text, issuedAt: _issued, effectiveFrom: _from, effectiveTo: _to,
           status: _status, sourceUrl: _c['source']!.text, summary: _c['summary']!.text,
-          verificationStatus: _verification,
+          verificationStatus: _verification, file: _file,
         ));
       }, child: Text(tr('حفظ','Save'))),
     ],
