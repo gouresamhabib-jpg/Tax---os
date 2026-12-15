@@ -62,6 +62,28 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     }
   }
 
+
+  Future<void> _addSource() async {
+    final draft = await showDialog<_ImportSourceDraft>(
+      context: context,
+      builder: (_) => _ImportSourceDialog(locale: widget.locale),
+    );
+    if (draft == null) return;
+    try {
+      await _db.from('tax_import_sources').insert({
+        'firm_id': widget.firmId,
+        'source_name': draft.name,
+        'base_url': draft.url,
+        'source_kind': 'official_website',
+        'is_active': true,
+      });
+      await _load();
+      _message(tr('تمت إضافة الموقع. يمكنك فحصه الآن.','Website added. You can scan it now.'));
+    } catch (e) {
+      _message(e.toString(), error: true);
+    }
+  }
+
   Future<void> _scan(Map<String, dynamic> source) async {
     setState(() => _scanning = true);
     try {
@@ -239,7 +261,14 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
         const SizedBox(height: 4),
         Text(tr('اكتشاف المستندات من المواقع الرسمية، ثم مراجعتها واعتمادها يدويًا قبل إضافتها للمكتبة.','Discover documents from official sites, then manually review and approve them before adding them to the library.')),
         const SizedBox(height: 16),
-        Text(tr('المصادر الرسمية','Official sources'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        Row(children: [
+          Expanded(child: Text(tr('المصادر الرسمية','Official sources'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+          if (widget.canManage) FilledButton.tonalIcon(
+            onPressed: _addSource,
+            icon: const Icon(Icons.add_link),
+            label: Text(tr('إضافة موقع','Add website')),
+          ),
+        ]),
         const SizedBox(height: 8),
         for (final source in _sources)
           Card(child: ListTile(
@@ -291,4 +320,59 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       ]),
     );
   }
+}
+
+
+class _ImportSourceDraft {
+  const _ImportSourceDraft({required this.name, required this.url});
+  final String name;
+  final String url;
+}
+
+class _ImportSourceDialog extends StatefulWidget {
+  const _ImportSourceDialog({required this.locale});
+  final String locale;
+  @override
+  State<_ImportSourceDialog> createState() => _ImportSourceDialogState();
+}
+
+class _ImportSourceDialogState extends State<_ImportSourceDialog> {
+  final _name = TextEditingController();
+  final _url = TextEditingController();
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+  @override
+  void dispose() { _name.dispose(); _url.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('إضافة موقع رسمي جديد','Add a new official website')),
+    content: SizedBox(width: 500, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: _name, decoration: InputDecoration(
+        labelText: tr('اسم الجهة / الموقع *','Agency / website name *'),
+        border: const OutlineInputBorder(),
+      )),
+      const SizedBox(height: 12),
+      TextField(controller: _url, keyboardType: TextInputType.url, decoration: InputDecoration(
+        labelText: tr('الرابط الأساسي *','Base URL *'),
+        hintText: 'https://example.gov.eg',
+        helperText: tr('يجب أن يكون رابط HTTPS لموقع رسمي. الفحص يقتصر على نفس النطاق.','Must be an HTTPS URL for an official website. Scanning is restricted to the same host.'),
+        border: const OutlineInputBorder(),
+      )),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
+      FilledButton(onPressed: () {
+        final name = _name.text.trim();
+        var raw = _url.text.trim();
+        if (name.isEmpty || raw.isEmpty) return;
+        if (!raw.startsWith('https://')) raw = 'https://$raw';
+        final uri = Uri.tryParse(raw);
+        if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+            uri.userInfo.isNotEmpty || uri.host == 'localhost' ||
+            RegExp(r'^[0-9.]+$').hasMatch(uri.host)) return;
+        Navigator.pop(context, _ImportSourceDraft(name: name, url: uri.replace(fragment: '').toString()));
+      }, child: Text(tr('حفظ الموقع','Save website'))),
+    ],
+  );
 }
