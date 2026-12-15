@@ -48,8 +48,8 @@ Deno.serve(async (req: Request) => {
     const { data: auth, error: authError } = await userClient.auth.getUser();
     if (authError || !auth.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers });
 
-    const { firm_id, candidate_id } = await req.json();
-    const requestBody = await req.clone().json().catch(() => ({}));
+    const requestBody = await req.json();
+    const { firm_id, candidate_id } = requestBody;
     const taxTypeIds: string[] = Array.isArray(requestBody.tax_type_ids)
       ? [...new Set(requestBody.tax_type_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
       : (typeof requestBody.tax_type_id === "string" && requestBody.tax_type_id.length > 0 ? [requestBody.tax_type_id] : []);
