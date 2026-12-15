@@ -312,7 +312,16 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${tr('المادة','Article')} ${article['article_number']} ${article['article_title'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Row(children: [
+                        Expanded(child: Text('${tr('المادة','Article')} ${article['article_number']} ${article['article_title'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                        if (widget.canManage) IconButton(tooltip: tr('تعديل المادة','Edit article'), onPressed: () async {
+                          await _editArticle(article);
+                          final refreshed = await _db.from('tax_knowledge_articles')
+                              .select('id, article_number, article_title, article_text, effective_from, effective_to, version_label')
+                              .eq('firm_id', widget.firmId).eq('document_id', document['id']).order('article_number');
+                          refreshDialog(() { articles..clear()..addAll(List<Map<String, dynamic>>.from(refreshed)); });
+                        }, icon: const Icon(Icons.edit_outlined, size: 18)),
+                      ]),
                       if ((article['version_label'] ?? '').toString().isNotEmpty) Text(article['version_label'].toString(), style: Theme.of(context).textTheme.labelSmall),
                       if ((article['article_text'] ?? '').toString().isNotEmpty) SelectableText(article['article_text'].toString()),
                       Text('${article['effective_from'] ?? '—'} → ${article['effective_to'] ?? 'مستمر'}', style: Theme.of(context).textTheme.labelSmall),
@@ -328,6 +337,27 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     );
   }
 
+
+  Future<void> _editArticle(Map<String, dynamic> article) async {
+    final draft = await showDialog<_KnowledgeArticleDraft>(
+      context: context,
+      builder: (_) => _KnowledgeArticleDialog(locale: widget.locale, article: article),
+    );
+    if (draft == null) return;
+    try {
+      await _db.from('tax_knowledge_articles').update({
+        'article_number': draft.number,
+        'article_title': _nil(draft.title),
+        'article_text': _nil(draft.text),
+        'effective_from': draft.effectiveFrom?.toIso8601String().substring(0, 10),
+        'effective_to': draft.effectiveTo?.toIso8601String().substring(0, 10),
+        'version_label': _nil(draft.version),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('firm_id', widget.firmId).eq('id', article['id']);
+      _message(tr('تم تعديل المادة القانونية.','Legal article updated.'));
+      await _load();
+    } catch (e) { _message(e.toString(), error: true); }
+  }
 
   Future<void> _manageCaseLinks(Map<String, dynamic> document) async {
     try {
@@ -751,8 +781,9 @@ class _KnowledgeArticleDraft {
 }
 
 class _KnowledgeArticleDialog extends StatefulWidget {
-  const _KnowledgeArticleDialog({required this.locale});
+  const _KnowledgeArticleDialog({required this.locale, this.article});
   final String locale;
+  final Map<String, dynamic>? article;
   @override
   State<_KnowledgeArticleDialog> createState() => _KnowledgeArticleDialogState();
 }
@@ -763,11 +794,24 @@ class _KnowledgeArticleDialogState extends State<_KnowledgeArticleDialog> {
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
   @override
+  void initState() {
+    super.initState();
+    final a = widget.article;
+    if (a != null) {
+      _c['number']!.text = a['article_number']?.toString() ?? '';
+      _c['title']!.text = a['article_title']?.toString() ?? '';
+      _c['text']!.text = a['article_text']?.toString() ?? '';
+      _c['version']!.text = a['version_label']?.toString() ?? '';
+      _from = DateTime.tryParse(a['effective_from']?.toString() ?? '');
+      _to = DateTime.tryParse(a['effective_to']?.toString() ?? '');
+    }
+  }
+  @override
   void dispose() { for (final c in _c.values) { c.dispose(); } super.dispose(); }
   Future<DateTime?> _date(DateTime? initial) => showDatePicker(context: context, initialDate: initial ?? DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2200));
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('إضافة مادة قانونية','Add legal article')),
+    title: Text(widget.article == null ? tr('إضافة مادة قانونية','Add legal article') : tr('تعديل المادة القانونية','Edit legal article')),
     content: SizedBox(width: 540, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextField(controller: _c['number'], decoration: InputDecoration(labelText: tr('رقم المادة *','Article number *'), border: const OutlineInputBorder())),
       const SizedBox(height: 10),
