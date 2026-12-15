@@ -146,11 +146,13 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         'verification_status': draft.verificationStatus,
         'created_by_membership_id': widget.membershipId,
       }).select('id').single();
-      await _db.from('tax_knowledge_document_tax_types').insert({
-        'firm_id': widget.firmId,
-        'document_id': row['id'],
-        'tax_type_id': draft.taxTypeId,
-      });
+      await _db.from('tax_knowledge_document_tax_types').insert(
+        draft.taxTypeIds.map((taxTypeId) => {
+          'firm_id': widget.firmId,
+          'document_id': row['id'],
+          'tax_type_id': taxTypeId,
+        }).toList(),
+      );
       await _load();
       _message(tr('تمت إضافة المستند التشريعي.', 'Legal source added.'));
     } catch (e) {
@@ -495,13 +497,14 @@ String? _nil(String value) => value.trim().isEmpty ? null : value.trim();
 
 class _KnowledgeDocumentDraft {
   const _KnowledgeDocumentDraft({
-    required this.title, required this.documentType, required this.taxTypeId,
+    required this.title, required this.documentType, required this.taxTypeIds,
     required this.number, required this.year, required this.authority,
     required this.issuedAt, required this.effectiveFrom, required this.effectiveTo,
     required this.status, required this.sourceUrl, required this.summary,
     required this.verificationStatus,
   });
-  final String title, documentType, taxTypeId, number, authority, status, sourceUrl, summary, verificationStatus;
+  final String title, documentType, number, authority, status, sourceUrl, summary, verificationStatus;
+  final List<String> taxTypeIds;
   final int? year;
   final DateTime? issuedAt, effectiveFrom, effectiveTo;
 }
@@ -519,13 +522,16 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
   String _type = 'law';
   String _status = 'unknown';
   String _verification = 'unverified';
-  String? _taxTypeId;
+  final Set<String> _taxTypeIds = {};
   DateTime? _issued, _from, _to;
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
   @override
-  void initState() { super.initState(); if (widget.types.isNotEmpty) _taxTypeId = widget.types.first['id'] as String; }
+  void initState() {
+    super.initState();
+    if (widget.types.isNotEmpty) _taxTypeIds.add(widget.types.first['id'] as String);
+  }
   @override
   void dispose() { for (final c in _c.values) { c.dispose(); } super.dispose(); }
 
@@ -541,8 +547,30 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
     title: Text(tr('إضافة مصدر تشريعي','Add legal source')),
     content: SizedBox(width: 580, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       _field('title', tr('عنوان المستند *','Document title *')),
-      DropdownButtonFormField<String>(initialValue: _taxTypeId, decoration: InputDecoration(labelText: tr('نوع الضريبة','Tax type'), border: const OutlineInputBorder()),
-        items: widget.types.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text(ar ? x['name_ar'] : x['name_en']))).toList(), onChanged: (v) => setState(() => _taxTypeId = v)),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(tr('أنواع الضريبة المرتبطة بالمستند *','Tax types linked to this document *'),
+          style: Theme.of(context).textTheme.labelLarge),
+      ),
+      const SizedBox(height: 4),
+      if (widget.types.isEmpty)
+        Text(tr('لا توجد أنواع ضريبة مفعّلة.','No active tax types available.')),
+      for (final taxType in widget.types)
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: _taxTypeIds.contains(taxType['id']),
+          title: Text(ar ? taxType['name_ar'] as String : taxType['name_en'] as String),
+          controlAffinity: ListTileControlAffinity.leading,
+          onChanged: (checked) => setState(() {
+            final id = taxType['id'] as String;
+            if (checked == true) {
+              _taxTypeIds.add(id);
+            } else {
+              _taxTypeIds.remove(id);
+            }
+          }),
+        ),
       const SizedBox(height: 10),
       DropdownButtonFormField<String>(initialValue: _type, decoration: InputDecoration(labelText: tr('نوع المستند','Document type'), border: const OutlineInputBorder()),
         items: _TaxKnowledgeCenterPanelState._documentTypes.entries.map((x) => DropdownMenuItem(value: x.key, child: Text(x.value))).toList(), onChanged: (v) => setState(() => _type = v ?? 'law')),
@@ -569,9 +597,9 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
       FilledButton(onPressed: () {
         final title = _c['title']!.text.trim();
-        if (title.isEmpty || _taxTypeId == null) return;
+        if (title.isEmpty || _taxTypeIds.isEmpty) return;
         Navigator.pop(context, _KnowledgeDocumentDraft(
-          title: title, documentType: _type, taxTypeId: _taxTypeId!,
+          title: title, documentType: _type, taxTypeIds: _taxTypeIds.toList(),
           number: _c['number']!.text, year: int.tryParse(_c['year']!.text.trim()),
           authority: _c['authority']!.text, issuedAt: _issued, effectiveFrom: _from, effectiveTo: _to,
           status: _status, sourceUrl: _c['source']!.text, summary: _c['summary']!.text,
