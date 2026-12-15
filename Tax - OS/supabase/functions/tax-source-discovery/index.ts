@@ -26,8 +26,8 @@ function classify(title: string, url: string): string {
 function allowedUrl(raw: string, base: string, allowedHost: string): URL | null {
   try {
     const u = new URL(raw, base);
-    if (u.protocol !== "https:" || u.hostname !== allowedHost) return null;
-    if (u.username || u.password || u.hostname === "localhost" || /^\\d+(\\.\\d+){3}$/.test(u.hostname)) return null;
+    if (u.protocol !== "https:" || u.hostname !== allowedHost || !u.hostname.endsWith(".gov.eg")) return null;
+    if (u.username || u.password) return null;
     u.hash = "";
     return u;
   } catch { return null; }
