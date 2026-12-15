@@ -369,8 +369,7 @@ class _ImportSourceDialogState extends State<_ImportSourceDialog> {
         if (!raw.startsWith('https://')) raw = 'https://$raw';
         final uri = Uri.tryParse(raw);
         if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
-            uri.userInfo.isNotEmpty || uri.host == 'localhost' ||
-            RegExp(r'^[0-9.]+$').hasMatch(uri.host)) return;
+            uri.userInfo.isNotEmpty || !uri.host.endsWith('.gov.eg')) return;
         Navigator.pop(context, _ImportSourceDraft(name: name, url: uri.replace(fragment: '').toString()));
       }, child: Text(tr('حفظ الموقع','Save website'))),
     ],
