@@ -48,8 +48,14 @@ Deno.serve(async (req: Request) => {
     const { data: auth, error: authError } = await userClient.auth.getUser();
     if (authError || !auth.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers });
 
-    const { firm_id, candidate_id, tax_type_id } = await req.json();
-    if (!firm_id || !candidate_id || !tax_type_id) return new Response(JSON.stringify({ error: "firm_id, candidate_id and tax_type_id are required" }), { status: 400, headers });
+    const { firm_id, candidate_id } = await req.json();
+    const requestBody = await req.clone().json().catch(() => ({}));
+    const taxTypeIds: string[] = Array.isArray(requestBody.tax_type_ids)
+      ? [...new Set(requestBody.tax_type_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
+      : (typeof requestBody.tax_type_id === "string" && requestBody.tax_type_id.length > 0 ? [requestBody.tax_type_id] : []);
+    if (!firm_id || !candidate_id || taxTypeIds.length === 0) {
+      return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
+    }
 
     const admin = createClient(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } });
     const { data: membership } = await admin.from("firm_memberships")
@@ -148,9 +154,17 @@ Deno.serve(async (req: Request) => {
       throw docError;
     }
 
-    const { error: linkError } = await admin.from("tax_knowledge_document_tax_types").insert({
-      firm_id, document_id: documentId, tax_type_id,
-    });
+    const { data: validTypes, error: typeError } = await admin.from("tax_knowledge_tax_types")
+      .select("id").eq("firm_id", firm_id).eq("is_active", true).in("id", taxTypeIds);
+    if (typeError || !validTypes || validTypes.length !== taxTypeIds.length) {
+      await admin.from("tax_knowledge_documents").delete().eq("firm_id", firm_id).eq("id", documentId);
+      await admin.storage.from("tax-legal-sources").remove([storagePath]);
+      throw new Error("One or more selected tax categories are invalid or inactive");
+    }
+
+    const { error: linkError } = await admin.from("tax_knowledge_document_tax_types").insert(
+      taxTypeIds.map((tax_type_id) => ({ firm_id, document_id: documentId, tax_type_id })),
+    );
     if (linkError) {
       await admin.from("tax_knowledge_documents").delete().eq("firm_id", firm_id).eq("id", documentId);
       await admin.storage.from("tax-legal-sources").remove([storagePath]);
