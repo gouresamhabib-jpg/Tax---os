@@ -636,7 +636,7 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
       const SizedBox(height: 8),
       Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(
         onPressed: () async {
-          final result = await FilePicker.platform.pickFiles(
+          final result = await FilePicker.pickFiles(
             type: FileType.custom, allowedExtensions: ['pdf'], withData: true,
           );
           if (result != null && result.files.isNotEmpty) {
