@@ -171,31 +171,52 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       return;
     }
 
-    String? selectedType = _types.isEmpty ? null : _types.first['id'] as String;
-    final acceptedType = await showDialog<String>(context: context, builder: (context) => StatefulBuilder(
+    final selectedTypes = <String>{};
+    final acceptedTypes = await showDialog<Set<String>>(context: context, builder: (context) => StatefulBuilder(
       builder: (context, refresh) => AlertDialog(
         title: Text(tr('مراجعة واعتماد المصدر','Review and approve source')),
-        content: SizedBox(width: 480, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(candidate['title']?.toString() ?? ''),
-          const SizedBox(height: 8),
-          SelectableText(candidate['source_url']?.toString() ?? ''),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: selectedType,
-            decoration: InputDecoration(labelText: tr('تصنيف نوع الضريبة','Tax category')),
-            items: _types.map((type) => DropdownMenuItem<String>(value: type['id'] as String, child: Text(ar ? type['name_ar'] as String : type['name_en'] as String))).toList(),
-            onChanged: (value) => refresh(() => selectedType = value),
-          ),
-          const SizedBox(height: 8),
-          Text(tr('سيُضاف سجل المصدر إلى المكتبة بحالة «غير موثق» إلى أن تتم مراجعة نص المستند وتاريخ سريانه.','The source record will be added as “unverified” until its text and effective date are reviewed.'), style: Theme.of(context).textTheme.bodySmall),
-        ])),
+        content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(candidate['title']?.toString() ?? ''),
+            const SizedBox(height: 8),
+            SelectableText(candidate['source_url']?.toString() ?? ''),
+            const SizedBox(height: 12),
+            Text(tr('تصنيف نوع الضريبة (يمكن اختيار أكثر من نوع)','Tax categories (select multiple)'), style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 4),
+            ..._types.map((type) {
+              final id = type['id'] as String;
+              final name = ar ? type['name_ar'] as String : type['name_en'] as String;
+              return CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: selectedTypes.contains(id),
+                title: Text(name),
+                onChanged: (checked) => refresh(() {
+                  if (checked == true) {
+                    selectedTypes.add(id);
+                  } else {
+                    selectedTypes.remove(id);
+                  }
+                }),
+              );
+            }),
+            const SizedBox(height: 8),
+            Text(tr('سيُضاف سجل المصدر إلى المكتبة بحالة «غير موثق» إلى أن تتم مراجعة نص المستند وتاريخ سريانه.','The source record will be added as “unverified” until its text and effective date are reviewed.'), style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
-          FilledButton(onPressed: selectedType == null ? null : () => Navigator.pop(context, selectedType), child: Text(tr('اعتماد وإضافة','Approve & add'))),
+          FilledButton(
+            onPressed: selectedTypes.isEmpty ? null : () => Navigator.pop(context, Set<String>.from(selectedTypes)),
+            child: Text(tr('اعتماد وإضافة','Approve & add')),
+          ),
         ],
       ),
     ));
-    if (acceptedType == null) return;
+    if (acceptedTypes == null || acceptedTypes.isEmpty) return;
 
     try {
       final response = await Supabase.instance.client.functions.invoke(
@@ -203,7 +224,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
         body: {
           'firm_id': widget.firmId,
           'candidate_id': candidate['id'],
-          'tax_type_id': acceptedType,
+          'tax_type_ids': acceptedTypes.toList(),
         },
       );
       if (response.status < 200 || response.status >= 300) {
