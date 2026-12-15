@@ -598,7 +598,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                   _status(doc['legal_status']),
                   _verification(doc['verification_status']),
                 ].join(' • '), maxLines: 2, overflow: TextOverflow.ellipsis),
-                trailing: widget.canManage ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+                trailing: widget.canManage ? Wrap(children: [
                   IconButton(tooltip: tr('تعديل المصدر','Edit source'), onPressed: () => _editDocument(doc), icon: const Icon(Icons.edit_outlined)),
                   const Icon(Icons.chevron_left),
                 ]) : const Icon(Icons.chevron_left),
