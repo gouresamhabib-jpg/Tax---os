@@ -331,7 +331,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
             title: Text(source['source_name'].toString()),
             subtitle: Text('${source['base_url']}\n${tr('آخر فحص: ','Last scan: ')}${source['last_scanned_at'] ?? tr('لم يتم بعد','Not scanned yet')}'),
             isThreeLine: true,
-            trailing: widget.canManage ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+            trailing: widget.canManage ? Wrap(children: [
               IconButton(tooltip: tr('تعديل المصدر','Edit source'), onPressed: () => _editSource(source), icon: const Icon(Icons.edit_outlined)),
               IconButton(tooltip: tr('فحص الآن','Scan now'), onPressed: _scanning || source['is_active'] != true ? null : () => _scan(source),
                 icon: _scanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync)),
@@ -398,7 +398,12 @@ class _CandidateEditDialogState extends State<_CandidateEditDialog> {
   late final _title = TextEditingController(text: widget.candidate['title']?.toString() ?? '');
   late final _url = TextEditingController(text: widget.candidate['source_url']?.toString() ?? '');
   late String _type = widget.candidate['detected_document_type']?.toString() ?? 'other';
-  DateTime? _published = DateTime.tryParse(widget.candidate['published_at']?.toString() ?? '');
+  DateTime? _published;
+  @override
+  void initState() {
+    super.initState();
+    _published = DateTime.tryParse(widget.candidate['published_at']?.toString() ?? '');
+  }
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
   @override
