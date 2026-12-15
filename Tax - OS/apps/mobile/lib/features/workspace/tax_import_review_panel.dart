@@ -417,7 +417,7 @@ class _CandidateEditDialogState extends State<_CandidateEditDialog> {
       TextField(controller: _url, keyboardType: TextInputType.url, decoration: InputDecoration(labelText: tr('رابط المستند','Document URL'))),
       const SizedBox(height: 10),
       DropdownButtonFormField<String>(
-        value: _type,
+        initialValue: _type,
         decoration: InputDecoration(labelText: tr('نوع المستند','Document type')),
         items: const ['law','executive_regulation','ministerial_decree','executive_instruction','circular','periodical_book','official_guidance','court_ruling','other']
           .map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
