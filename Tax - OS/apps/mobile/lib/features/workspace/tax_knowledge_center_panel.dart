@@ -179,6 +179,60 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     }
   }
 
+  Future<void> _editDocument(Map<String, dynamic> document) async {
+    final linkedTypes = _links.where((x) => x['document_id'] == document['id'])
+        .map((x) => x['tax_type_id'].toString()).toList();
+    final draft = await showDialog<_KnowledgeDocumentDraft>(
+      context: context,
+      builder: (_) => _KnowledgeDocumentDialog(
+        locale: widget.locale, types: _types, document: document, selectedTaxTypeIds: linkedTypes,
+      ),
+    );
+    if (draft == null) return;
+    try {
+      String? newStoragePath;
+      if (draft.file != null) {
+        final bytes = draft.file!.bytes;
+        if (bytes == null || bytes.isEmpty || bytes.length > 20 * 1024 * 1024) {
+          throw Exception(tr('تعذر قراءة الملف أو أنه أكبر من 20 ميجابايت.','Could not read the file or it exceeds 20 MB.'));
+        }
+        newStoragePath = '${widget.firmId}/${document['id']}/${_newUuid()}.pdf';
+        await Supabase.instance.client.storage.from('tax-legal-sources').uploadBinary(
+          newStoragePath, bytes,
+          fileOptions: const FileOptions(contentType: 'application/pdf', upsert: false),
+        );
+      }
+      final changes = <String, dynamic>{
+        'document_type': draft.documentType,
+        'title': draft.title,
+        'document_number': _nil(draft.number),
+        'document_year': draft.year,
+        'issuing_authority': _nil(draft.authority),
+        'issued_at': draft.issuedAt?.toIso8601String().substring(0, 10),
+        'effective_from': draft.effectiveFrom?.toIso8601String().substring(0, 10),
+        'effective_to': draft.effectiveTo?.toIso8601String().substring(0, 10),
+        'legal_status': draft.status,
+        'source_url': _nil(draft.sourceUrl),
+        'summary': _nil(draft.summary),
+        'verification_status': draft.verificationStatus,
+        'updated_by_membership_id': widget.membershipId,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      if (newStoragePath != null) changes['storage_path'] = newStoragePath;
+      await _db.from('tax_knowledge_documents').update(changes)
+          .eq('firm_id', widget.firmId).eq('id', document['id']);
+      await _db.from('tax_knowledge_document_tax_types').delete()
+          .eq('firm_id', widget.firmId).eq('document_id', document['id']);
+      await _db.from('tax_knowledge_document_tax_types').insert(
+        draft.taxTypeIds.map((id) => {
+          'firm_id': widget.firmId, 'document_id': document['id'], 'tax_type_id': id,
+        }).toList(),
+      );
+      await _load();
+      _message(tr('تم تحديث المصدر التشريعي.','Legal source updated.'));
+    } catch (e) { _message(e.toString(), error: true); }
+  }
+
   Future<void> _showDocument(Map<String, dynamic> document) async {
     final articles = await _db.from('tax_knowledge_articles')
         .select('id, article_number, article_title, article_text, effective_from, effective_to, version_label')
@@ -514,7 +568,10 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                   _status(doc['legal_status']),
                   _verification(doc['verification_status']),
                 ].join(' • '), maxLines: 2, overflow: TextOverflow.ellipsis),
-                trailing: const Icon(Icons.chevron_left),
+                trailing: widget.canManage ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(tooltip: tr('تعديل المصدر','Edit source'), onPressed: () => _editDocument(doc), icon: const Icon(Icons.edit_outlined)),
+                  const Icon(Icons.chevron_left),
+                ]) : const Icon(Icons.chevron_left),
                 onTap: () => _showDocument(doc),
               );
             },
@@ -551,9 +608,11 @@ class _KnowledgeDocumentDraft {
 }
 
 class _KnowledgeDocumentDialog extends StatefulWidget {
-  const _KnowledgeDocumentDialog({required this.locale, required this.types});
+  const _KnowledgeDocumentDialog({required this.locale, required this.types, this.document, this.selectedTaxTypeIds = const []});
   final String locale;
   final List<Map<String, dynamic>> types;
+  final Map<String, dynamic>? document;
+  final List<String> selectedTaxTypeIds;
   @override
   State<_KnowledgeDocumentDialog> createState() => _KnowledgeDocumentDialogState();
 }
@@ -572,7 +631,24 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
   @override
   void initState() {
     super.initState();
-    if (widget.types.isNotEmpty) _taxTypeIds.add(widget.types.first['id'] as String);
+    final d = widget.document;
+    if (d == null) {
+      if (widget.types.isNotEmpty) _taxTypeIds.add(widget.types.first['id'] as String);
+    } else {
+      _c['title']!.text = d['title']?.toString() ?? '';
+      _c['number']!.text = d['document_number']?.toString() ?? '';
+      _c['year']!.text = d['document_year']?.toString() ?? '';
+      _c['authority']!.text = d['issuing_authority']?.toString() ?? '';
+      _c['source']!.text = d['source_url']?.toString() ?? '';
+      _c['summary']!.text = d['summary']?.toString() ?? '';
+      _type = d['document_type']?.toString() ?? 'law';
+      _status = d['legal_status']?.toString() ?? 'unknown';
+      _verification = d['verification_status']?.toString() ?? 'unverified';
+      _issued = DateTime.tryParse(d['issued_at']?.toString() ?? '');
+      _from = DateTime.tryParse(d['effective_from']?.toString() ?? '');
+      _to = DateTime.tryParse(d['effective_to']?.toString() ?? '');
+      _taxTypeIds.addAll(widget.selectedTaxTypeIds);
+    }
   }
   @override
   void dispose() { for (final c in _c.values) { c.dispose(); } super.dispose(); }
@@ -586,7 +662,7 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('إضافة مصدر تشريعي','Add legal source')),
+    title: Text(widget.document == null ? tr('إضافة مصدر تشريعي','Add legal source') : tr('تعديل المصدر التشريعي','Edit legal source')),
     content: SizedBox(width: 580, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       _field('title', tr('عنوان المستند *','Document title *')),
       Align(
@@ -645,7 +721,9 @@ class _KnowledgeDocumentDialogState extends State<_KnowledgeDocumentDialog> {
           }
         },
         icon: const Icon(Icons.attach_file),
-        label: Text(_file == null ? tr('إرفاق ملف PDF (حتى 20 ميجابايت)','Attach PDF (up to 20 MB)') : _file!.name),
+        label: Text(_file == null
+          ? (widget.document?['storage_path'] != null ? tr('الاحتفاظ بالملف الحالي أو إرفاق بديل','Keep current file or attach replacement') : tr('إرفاق ملف PDF (حتى 20 ميجابايت)','Attach PDF (up to 20 MB)'))
+          : _file!.name),
       )),
       _field('summary', tr('ملخص / ملاحظات','Summary / notes'), lines: 3),
     ]))),
