@@ -1,6 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
-import { extractText, getDocumentProxy } from "npm:unpdf@1.6.2";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -152,17 +151,11 @@ Deno.serve(async (req: Request) => {
     let extractedText: string | null = null;
     let extractionNote: string | null = null;
     if (isPdf) {
-      try {
-        const pdf = await getDocumentProxy(bytes, { maxImageSize: 16777216 });
-        if (pdf.numPages > 500) throw new Error("PDF exceeds 500 pages");
-        const result = await extractText(pdf, { mergePages: true });
-        const textValue = typeof result.text === "string" ? result.text : result.text.join("\n");
-        extractedText = textValue.trim() || null;
-        if (!extractedText) extractionNote = "No selectable text was found. OCR is required for this scanned PDF.";
-        await pdf.destroy?.();
-      } catch (e) {
-        extractionNote = "PDF text extraction failed; OCR/manual review is required. " + String(e).slice(0, 400);
-      }
+      // Do not parse PDFs inside this request: large/complex official PDFs can
+      // exceed the Edge Function CPU budget and prevent the source file itself
+      // from being stored. Keep the original PDF and defer text extraction/OCR.
+      extractedText = null;
+      extractionNote = "تم حفظ ملف PDF الأصلي. لم يتم استخراج النص تلقائيًا لتجنب انتهاء مهلة المعالجة؛ يلزم استخراج النص أو OCR في خطوة منفصلة.";
     } else {
       extractedText = cleanHtml(new TextDecoder("utf-8").decode(bytes)) || null;
       if (!extractedText) extractionNote = "The HTML page did not yield readable text.";
