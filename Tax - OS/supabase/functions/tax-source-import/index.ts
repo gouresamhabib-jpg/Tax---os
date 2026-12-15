@@ -23,10 +23,11 @@ function cleanHtml(input: string): string {
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n")
     .trim();
 }
-function safeOfficialUrl(value: string): URL | null {
+function safeSourceUrl(value: string, allowedHost: string): URL | null {
   try {
     const u = new URL(value);
-    if (u.protocol !== "https:" || !["eta.gov.eg", "www.eta.gov.eg"].includes(u.hostname)) return null;
+    if (u.protocol !== "https:" || u.hostname !== allowedHost) return null;
+    if (u.username || u.password || u.hostname === "localhost" || /^\\d+(\\.\\d+){3}$/.test(u.hostname)) return null;
     return u;
   } catch { return null; }
 }
@@ -58,13 +59,17 @@ Deno.serve(async (req: Request) => {
     }
 
     const { data: candidate, error: candidateError } = await admin.from("tax_import_candidates")
-      .select("id,firm_id,title,source_url,detected_document_type,status")
+      .select("id,firm_id,source_id,title,source_url,detected_document_type,status")
       .eq("firm_id", firm_id).eq("id", candidate_id).single();
     if (candidateError || !candidate) return new Response(JSON.stringify({ error: "Candidate not found" }), { status: 404, headers });
     if (candidate.status !== "pending") return new Response(JSON.stringify({ error: "Only pending candidates can be imported" }), { status: 409, headers });
 
-    const sourceUrl = safeOfficialUrl(candidate.source_url);
-    if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the approved official domain" }), { status: 400, headers });
+    const { data: source, error: sourceError } = await admin.from("tax_import_sources")
+      .select("base_url,is_active").eq("firm_id", firm_id).eq("id", candidate.source_id).single();
+    if (sourceError || !source || !source.is_active) return new Response(JSON.stringify({ error: "Registered source is unavailable" }), { status: 400, headers });
+    const allowedHost = new URL(source.base_url).hostname;
+    const sourceUrl = safeSourceUrl(candidate.source_url, allowedHost);
+    if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the registered source host" }), { status: 400, headers });
 
     let currentUrl = sourceUrl;
     let response: Response | null = null;
@@ -77,7 +82,7 @@ Deno.serve(async (req: Request) => {
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
         if (!location || hop === 4) throw new Error("Invalid or excessive redirect from official source");
-        const nextUrl = safeOfficialUrl(new URL(location, currentUrl).href);
+        const nextUrl = safeSourceUrl(new URL(location, currentUrl).href, allowedHost);
         if (!nextUrl) throw new Error("The source redirected outside the approved official domain");
         currentUrl = nextUrl;
         continue;
@@ -85,7 +90,7 @@ Deno.serve(async (req: Request) => {
       break;
     }
     if (!response || !response.ok) throw new Error("Official source returned HTTP " + (response?.status ?? "unknown"));
-    const finalUrl = safeOfficialUrl(currentUrl.href);
+    const finalUrl = safeSourceUrl(currentUrl.href, allowedHost);
     if (!finalUrl) throw new Error("The source URL is outside the approved official domain");
     const contentLength = Number(response.headers.get("content-length") ?? "0");
     if (contentLength > MAX_BYTES) throw new Error("Document exceeds the 20 MB import limit");
