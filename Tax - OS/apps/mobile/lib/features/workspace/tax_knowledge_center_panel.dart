@@ -40,7 +40,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   String _memoPreview = '';
   String? _selectedTypeId;
   String _category = 'all';
-  String _activeTool = 'laws';
+  String _activeTool = 'all';
   bool _loading = true;
   String? _error;
 
@@ -101,7 +101,6 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         _documents = List<Map<String, dynamic>>.from(documents);
         _links = links;
         _articles = List<Map<String, dynamic>>.from(articles);
-        if (_selectedTypeId == null && _types.isNotEmpty) _selectedTypeId = _types.first['id'] as String;
         _loading = false;
       });
     } catch (e) {
@@ -516,6 +515,14 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         Text(tr('اختر نوع الضريبة','Select a tax type'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Wrap(spacing: 10, runSpacing: 10, children: [
+          SizedBox(width: 205, child: Card(
+            color: _selectedTypeId == null ? Theme.of(context).colorScheme.secondaryContainer : null,
+            child: InkWell(onTap: () => setState(() => _selectedTypeId = null), child: Padding(
+              padding: const EdgeInsets.all(14), child: Row(children: [
+                const Icon(Icons.account_balance_outlined, size: 20), const SizedBox(width: 8),
+                Expanded(child: Text(tr('كل أنواع الضرائب','All tax types'), style: const TextStyle(fontWeight: FontWeight.w700))),
+                if (_selectedTypeId == null) const Icon(Icons.check_circle, size: 18),
+              ])))),
           for (final type in _types)
             SizedBox(width: 205, child: Card(
               color: _selectedTypeId == type['id'] ? Theme.of(context).colorScheme.secondaryContainer : null,
@@ -531,6 +538,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final tool in [
+            ('all', 'كل المصادر'),
             ('laws', 'مكتبة القوانين واللوائح'),
             ('instructions', 'التعليمات التنفيذية والمنشورات'),
             ('articles', 'مواد القانون وتعديلاتها'),
