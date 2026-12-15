@@ -84,6 +84,40 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     }
   }
 
+  Future<void> _editSource(Map<String, dynamic> source) async {
+    final draft = await showDialog<_ImportSourceDraft>(
+      context: context,
+      builder: (_) => _ImportSourceDialog(locale: widget.locale, source: source),
+    );
+    if (draft == null) return;
+    try {
+      await _db.from('tax_import_sources').update({
+        'source_name': draft.name,
+        'base_url': draft.url,
+      }).eq('firm_id', widget.firmId).eq('id', source['id']);
+      await _load();
+      _message(tr('تم تعديل بيانات الموقع.','Website details updated.'));
+    } catch (e) { _message(e.toString(), error: true); }
+  }
+
+  Future<void> _editCandidate(Map<String, dynamic> candidate) async {
+    final draft = await showDialog<_CandidateDraft>(
+      context: context,
+      builder: (_) => _CandidateEditDialog(locale: widget.locale, candidate: candidate),
+    );
+    if (draft == null) return;
+    try {
+      await _db.from('tax_import_candidates').update({
+        'title': draft.title,
+        'source_url': draft.url,
+        'detected_document_type': draft.type,
+        'published_at': draft.publishedAt?.toIso8601String().substring(0, 10),
+      }).eq('firm_id', widget.firmId).eq('id', candidate['id']);
+      await _load();
+      _message(tr('تم تعديل بيانات المستند المكتشف.','Discovered document updated.'));
+    } catch (e) { _message(e.toString(), error: true); }
+  }
+
   Future<void> _scan(Map<String, dynamic> source) async {
     setState(() => _scanning = true);
     try {
@@ -297,11 +331,11 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
             title: Text(source['source_name'].toString()),
             subtitle: Text('${source['base_url']}\n${tr('آخر فحص: ','Last scan: ')}${source['last_scanned_at'] ?? tr('لم يتم بعد','Not scanned yet')}'),
             isThreeLine: true,
-            trailing: widget.canManage ? FilledButton.tonalIcon(
-              onPressed: _scanning || source['is_active'] != true ? null : () => _scan(source),
-              icon: _scanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync),
-              label: Text(tr('فحص الآن','Scan now')),
-            ) : null,
+            trailing: widget.canManage ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(tooltip: tr('تعديل المصدر','Edit source'), onPressed: () => _editSource(source), icon: const Icon(Icons.edit_outlined)),
+              IconButton(tooltip: tr('فحص الآن','Scan now'), onPressed: _scanning || source['is_active'] != true ? null : () => _scan(source),
+                icon: _scanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync)),
+            ]) : null,
           )),
         const SizedBox(height: 14),
         Row(children: [
@@ -327,9 +361,12 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
                 subtitle: Text('${_documentType(item['detected_document_type'].toString())} • ${_status(item['status'].toString())}\n${item['source_url']}', maxLines: 3, overflow: TextOverflow.ellipsis),
                 isThreeLine: true,
                 onTap: () => launchUrl(Uri.parse(item['source_url'].toString()), mode: LaunchMode.externalApplication),
-                trailing: pending && widget.canManage ? Wrap(children: [
-                  IconButton(tooltip: tr('اعتماد','Approve'), onPressed: () => _review(item, approve: true), icon: const Icon(Icons.check_circle_outline, color: Colors.green)),
-                  IconButton(tooltip: tr('استبعاد','Reject'), onPressed: () => _review(item, approve: false), icon: const Icon(Icons.remove_circle_outline)),
+                trailing: widget.canManage ? Wrap(children: [
+                  if (item['status'] != 'imported')
+                    IconButton(tooltip: tr('تعديل بيانات المستند','Edit candidate'), onPressed: () => _editCandidate(item), icon: const Icon(Icons.edit_outlined)),
+                  if (pending) IconButton(tooltip: tr('اعتماد','Approve'), onPressed: () => _review(item, approve: true), icon: const Icon(Icons.check_circle_outline, color: Colors.green)),
+                  if (pending) IconButton(tooltip: tr('استبعاد','Reject'), onPressed: () => _review(item, approve: false), icon: const Icon(Icons.remove_circle_outline)),
+                  if (item['status'] == 'imported') IconButton(tooltip: tr('عرض النص والملف المحفوظ','View extracted text and stored file'), onPressed: () => _viewExtractedText(item), icon: const Icon(Icons.description_outlined)),
                 ]) : item['status'] == 'imported' ? IconButton(
                   tooltip: tr('عرض النص والملف المحفوظ','View extracted text and stored file'),
                   onPressed: () => _viewExtractedText(item),
@@ -344,6 +381,64 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
 }
 
 
+class _CandidateDraft {
+  const _CandidateDraft({required this.title, required this.url, required this.type, required this.publishedAt});
+  final String title, url, type;
+  final DateTime? publishedAt;
+}
+
+class _CandidateEditDialog extends StatefulWidget {
+  const _CandidateEditDialog({required this.locale, required this.candidate});
+  final String locale;
+  final Map<String, dynamic> candidate;
+  @override
+  State<_CandidateEditDialog> createState() => _CandidateEditDialogState();
+}
+class _CandidateEditDialogState extends State<_CandidateEditDialog> {
+  late final _title = TextEditingController(text: widget.candidate['title']?.toString() ?? '');
+  late final _url = TextEditingController(text: widget.candidate['source_url']?.toString() ?? '');
+  late String _type = widget.candidate['detected_document_type']?.toString() ?? 'other';
+  DateTime? _published = DateTime.tryParse(widget.candidate['published_at']?.toString() ?? '');
+  bool get ar => widget.locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+  @override
+  void dispose() { _title.dispose(); _url.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('تعديل المستند المكتشف','Edit discovered document')),
+    content: SizedBox(width: 540, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: _title, decoration: InputDecoration(labelText: tr('عنوان المستند','Document title'))),
+      const SizedBox(height: 10),
+      TextField(controller: _url, keyboardType: TextInputType.url, decoration: InputDecoration(labelText: tr('رابط المستند','Document URL'))),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        value: _type,
+        decoration: InputDecoration(labelText: tr('نوع المستند','Document type')),
+        items: const ['law','executive_regulation','ministerial_decree','executive_instruction','circular','periodical_book','official_guidance','court_ruling','other']
+          .map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+        onChanged: (v) => setState(() => _type = v ?? 'other'),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () async {
+          final d = await showDatePicker(context: context, initialDate: _published ?? DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2200));
+          if (d != null) setState(() => _published = d);
+        },
+        icon: const Icon(Icons.event),
+        label: Text(_published == null ? tr('تاريخ الإصدار (اختياري)','Publication date (optional)') : _published!.toIso8601String().substring(0,10)),
+      ),
+    ]))),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
+      FilledButton(onPressed: () {
+        final title = _title.text.trim(); final raw = _url.text.trim(); final uri = Uri.tryParse(raw);
+        if (title.isEmpty || uri == null || uri.scheme != 'https' || uri.host.isEmpty) return;
+        Navigator.pop(context, _CandidateDraft(title: title, url: raw, type: _type, publishedAt: _published));
+      }, child: Text(tr('حفظ التعديلات','Save changes'))),
+    ],
+  );
+}
+
 class _ImportSourceDraft {
   const _ImportSourceDraft({required this.name, required this.url});
   final String name;
@@ -351,8 +446,9 @@ class _ImportSourceDraft {
 }
 
 class _ImportSourceDialog extends StatefulWidget {
-  const _ImportSourceDialog({required this.locale});
+  const _ImportSourceDialog({required this.locale, this.source});
   final String locale;
+  final Map<String, dynamic>? source;
   @override
   State<_ImportSourceDialog> createState() => _ImportSourceDialogState();
 }
@@ -363,11 +459,17 @@ class _ImportSourceDialogState extends State<_ImportSourceDialog> {
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
   @override
+  void initState() {
+    super.initState();
+    _name.text = widget.source?['source_name']?.toString() ?? '';
+    _url.text = widget.source?['base_url']?.toString() ?? '';
+  }
+  @override
   void dispose() { _name.dispose(); _url.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('إضافة موقع رسمي جديد','Add a new official website')),
+    title: Text(widget.source == null ? tr('إضافة موقع رسمي جديد','Add a new official website') : tr('تعديل الموقع الرسمي','Edit official website')),
     content: SizedBox(width: 500, child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextField(controller: _name, decoration: InputDecoration(
         labelText: tr('اسم الجهة / الموقع *','Agency / website name *'),
@@ -392,7 +494,7 @@ class _ImportSourceDialogState extends State<_ImportSourceDialog> {
         if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
             uri.userInfo.isNotEmpty || !uri.host.endsWith('.gov.eg')) return;
         Navigator.pop(context, _ImportSourceDraft(name: name, url: uri.replace(fragment: '').toString()));
-      }, child: Text(tr('حفظ الموقع','Save website'))),
+      }, child: Text(tr('حفظ','Save'))),
     ],
   );
 }
