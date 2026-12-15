@@ -522,7 +522,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                 const Icon(Icons.account_balance_outlined, size: 20), const SizedBox(width: 8),
                 Expanded(child: Text(tr('كل أنواع الضرائب','All tax types'), style: const TextStyle(fontWeight: FontWeight.w700))),
                 if (_selectedTypeId == null) const Icon(Icons.check_circle, size: 18),
-              ])))),
+              ]))))),
           for (final type in _types)
             SizedBox(width: 205, child: Card(
               color: _selectedTypeId == type['id'] ? Theme.of(context).colorScheme.secondaryContainer : null,
