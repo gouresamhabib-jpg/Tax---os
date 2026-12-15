@@ -79,29 +79,57 @@ Deno.serve(async (req: Request) => {
 
     let currentUrl = sourceUrl;
     let response: Response | null = null;
-    for (let hop = 0; hop <= 4; hop++) {
-      response = await fetch(currentUrl.href, {
-        redirect: "manual",
-        headers: { "User-Agent": "TaxOS Official Legal Source Importer/1.0", "Accept": "application/pdf,text/html,application/xhtml+xml" },
-        signal: AbortSignal.timeout(25000),
-      });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (!location || hop === 4) throw new Error("Invalid or excessive redirect from official source");
-        const nextUrl = safeSourceUrl(new URL(location, currentUrl).href, allowedHost);
-        if (!nextUrl) throw new Error("The source redirected outside the approved official domain");
-        currentUrl = nextUrl;
-        continue;
+    let bytes = new Uint8Array();
+    let lastEmptyResponse = "";
+    // Some government-hosted files intermittently return an empty 200 response to
+    // non-browser clients. Retry once with browser-like request headers.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      currentUrl = sourceUrl;
+      for (let hop = 0; hop <= 4; hop++) {
+        response = await fetch(currentUrl.href, {
+          redirect: "manual",
+          headers: attempt === 0
+            ? { "User-Agent": "TaxOS Official Legal Source Importer/1.0", "Accept": "application/pdf,text/html,application/xhtml+xml" }
+            : {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+              "Accept": "application/pdf,application/xhtml+xml,text/html;q=0.9,*/*;q=0.8",
+              "Accept-Language": "ar-EG,ar;q=0.9,en;q=0.8",
+              "Referer": source.base_url,
+            },
+          signal: AbortSignal.timeout(25000),
+        });
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get("location");
+          if (!location || hop === 4) throw new Error("Invalid or excessive redirect from official source");
+          const nextUrl = safeSourceUrl(new URL(location, currentUrl).href, allowedHost);
+          if (!nextUrl) throw new Error("The source redirected outside the approved official domain");
+          currentUrl = nextUrl;
+          continue;
+        }
+        break;
       }
-      break;
+      if (!response || !response.ok) {
+        throw new Error("Official source returned HTTP " + (response?.status ?? "unknown"));
+      }
+      const contentLengthHeader = response.headers.get("content-length");
+      const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
+      if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
+        throw new Error("Document exceeds the 20 MB import limit (Content-Length: " + contentLength + " bytes)");
+      }
+      bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length > MAX_BYTES) {
+        throw new Error("Document exceeds the 20 MB import limit (" + bytes.length + " bytes)");
+      }
+      if (bytes.length > 0) break;
+      lastEmptyResponse = "HTTP " + response.status +
+        ", content-type=" + (response.headers.get("content-type") ?? "unknown") +
+        ", content-length=" + (contentLengthHeader ?? "not provided");
     }
-    if (!response || !response.ok) throw new Error("Official source returned HTTP " + (response?.status ?? "unknown"));
+    if (!bytes.length) {
+      throw new Error("The official source returned an empty file after retry (" + lastEmptyResponse + "). Please retry later or review the source URL.");
+    }
     const finalUrl = safeSourceUrl(currentUrl.href, allowedHost);
     if (!finalUrl) throw new Error("The source URL is outside the approved official domain");
-    const contentLength = Number(response.headers.get("content-length") ?? "0");
-    if (contentLength > MAX_BYTES) throw new Error("Document exceeds the 20 MB import limit");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > MAX_BYTES) throw new Error("Empty document or document exceeds the 20 MB import limit");
 
     const declaredType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const isPdf = declaredType === "application/pdf" || new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
