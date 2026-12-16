@@ -61,15 +61,21 @@ Deno.serve(async (req: Request) => {
   let firmId: string | null = null;
   let sourceId: string | null = null;
   let scanRunId: string | null = null;
+  let sourceRecord: Record<string, unknown> | null = null;
   try {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers: jsonHeaders });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
     const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const authHeader = req.headers.get("Authorization") ?? "";
-    const userClient = createClient(supabaseUrl, anon, { global: { headers: { Authorization: authHeader } } });
-    const { data: userData, error: userError } = await userClient.auth.getUser();
-    if (userError || !userData.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
+    const isServiceWorker = authHeader === `Bearer ${service}`;
+    let userId: string | null = null;
+    if (!isServiceWorker) {
+      const userClient = createClient(supabaseUrl, anon, { global: { headers: { Authorization: authHeader } } });
+      const { data: userData, error: userError } = await userClient.auth.getUser();
+      if (userError || !userData.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
+      userId = userData.user.id;
+    }
 
     const body = await req.json();
     firmId = typeof body.firm_id === "string" ? body.firm_id : null;
@@ -77,17 +83,20 @@ Deno.serve(async (req: Request) => {
     if (!firmId || !sourceId) return new Response(JSON.stringify({ error: "firm_id and source_id are required" }), { status: 400, headers: jsonHeaders });
 
     admin = createClient(supabaseUrl, service, { db: { schema: "taxos_prototype" } });
-    const { data: membership } = await admin.from("firm_memberships")
-      .select("id, role, status").eq("firm_id", firmId).eq("user_id", userData.user.id)
-      .eq("status", "active").maybeSingle();
-    if (!membership || !["owner", "admin", "manager"].includes(membership.role)) {
-      return new Response(JSON.stringify({ error: "Only firm managers can scan registered sources" }), { status: 403, headers: jsonHeaders });
+    if (!isServiceWorker) {
+      const { data: membership } = await admin.from("firm_memberships")
+        .select("id, role, status").eq("firm_id", firmId).eq("user_id", userId)
+        .eq("status", "active").maybeSingle();
+      if (!membership || !["owner", "admin", "manager"].includes(membership.role)) {
+        return new Response(JSON.stringify({ error: "Only firm managers can scan registered sources" }), { status: 403, headers: jsonHeaders });
+      }
     }
 
     const { data: source, error: sourceError } = await admin.from("tax_import_sources")
       .select("id,base_url,source_name,is_active,allowed_hosts,discovery_enabled,monitoring_enabled,source_category,trust_level,scan_interval_minutes,adapter_type,adapter_config,review_required,max_pages_per_scan,consecutive_failures")
       .eq("firm_id", firmId).eq("id", sourceId).single();
     if (sourceError || !source || !source.is_active) return new Response(JSON.stringify({ error: "Active source not found" }), { status: 404, headers: jsonHeaders });
+    sourceRecord = source as unknown as Record<string, unknown>;
     if (!source.discovery_enabled) return new Response(JSON.stringify({ error: "Discovery is disabled for this source" }), { status: 409, headers: jsonHeaders });
     const adapterType = source.adapter_type ?? "html";
     if (!["html", "pdf_repository"].includes(adapterType)) return new Response(JSON.stringify({ error: "This source adapter is registered but not yet supported by the current scanner.", adapter_type: adapterType }), { status: 409, headers: jsonHeaders });
@@ -254,7 +263,7 @@ Deno.serve(async (req: Request) => {
         }).eq("firm_id", firmId).eq("id", scanRunId);
       }
       await admin.from("tax_import_sources").update({
-        last_scanned_at: now, last_scan_status: "failed", consecutive_failures: (Number(source?.consecutive_failures ?? 0) + 1), last_scan_error: message.slice(0, 2000), updated_at: now,
+        last_scanned_at: now, last_scan_status: "failed", consecutive_failures: (Number(sourceRecord?.consecutive_failures ?? 0) + 1), last_scan_error: message.slice(0, 2000), updated_at: now,
       }).eq("firm_id", firmId).eq("id", sourceId);
     }
     return new Response(JSON.stringify({ error: message }), { status: 500, headers: jsonHeaders });
