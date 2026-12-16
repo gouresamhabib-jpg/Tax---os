@@ -644,12 +644,7 @@ class _ImportSourceDialogState extends State<_ImportSourceDialog> {
         if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) return;
         final hosts = _allowedHosts.text.split(',').map((v) => v.trim().toLowerCase()).where((v) => v.isNotEmpty).toSet();
         hosts.add(uri.host.toLowerCase());
-        final validHost = RegExp(r'^[a-z0-9.-]+
-      }, child: Text(tr('حفظ','Save'))),
-    ],
-  );
-}
-);
+        final validHost = RegExp(r'^[a-z0-9.-]+$');
         if (hosts.any((h) => !validHost.hasMatch(h) || h.startsWith('.') || h.endsWith('.') || h.contains('..') || h.contains(':'))) return;
         Navigator.pop(context, _ImportSourceDraft(name: name, url: uri.replace(fragment: '').toString(), category: _category, trustLevel: _trustLevel, adapterType: _adapterType, allowedHosts: hosts.toList()));
       }, child: Text(tr('حفظ','Save'))),
