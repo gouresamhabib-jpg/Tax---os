@@ -479,7 +479,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                   '${source['source_category']} • ${source['trust_level']}',
                   '${tr('آخر فحص','Last scan')}: ${source['last_scanned_at'] ?? tr('لم يتم','Never')} • ${source['last_scan_status'] ?? '—'}',
                 ].join('\n')),
-                trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                trailing: Wrap(children: [
                   IconButton(
                     tooltip: tr('فحص المصدر الآن','Scan source now'),
                     onPressed: source['is_active'] != true ? null : () async {
@@ -549,7 +549,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             )),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
-              value: category,
+              initialValue: category,
               decoration: InputDecoration(labelText: tr('تصنيف المصدر','Source category')),
               items: [
                 DropdownMenuItem(value: 'official', child: Text(tr('جهة رسمية','Official authority'))),
@@ -562,7 +562,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
-              value: trust,
+              initialValue: trust,
               decoration: InputDecoration(labelText: tr('مستوى الثقة الأولي','Initial trust level')),
               items: [
                 DropdownMenuItem(value: 'primary', child: Text(tr('مصدر أولي','Primary source'))),
