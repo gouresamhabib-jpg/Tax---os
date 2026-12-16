@@ -94,7 +94,8 @@ Deno.serve(async (req: Request) => {
     sourceId = typeof body.source_id === "string" ? body.source_id : null;
     if (!firmId || !sourceId) return new Response(JSON.stringify({ error: "firm_id and source_id are required" }), { status: 400, headers: jsonHeaders });
 
-    admin = createClient(supabaseUrl, service, { db: { schema: "taxos_prototype" } });
+    const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? service;
+    admin = createClient(supabaseUrl, adminKey, { db: { schema: "taxos_prototype" } });
     if (!isServiceWorker) {
       const { data: membership } = await admin.from("firm_memberships")
         .select("id, role, status").eq("firm_id", firmId).eq("user_id", userId)
