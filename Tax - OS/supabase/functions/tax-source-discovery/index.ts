@@ -10,6 +10,17 @@ const jsonHeaders = { ...cors, "Content-Type": "application/json" };
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
 const MAX_PAGES = 26;
 
+function getServiceKey(): string {
+  const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy server key during migration */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+}
+
 function htmlText(value: string): string {
   return value.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
@@ -66,9 +77,10 @@ Deno.serve(async (req: Request) => {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers: jsonHeaders });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const service = getServiceKey();
     const authHeader = req.headers.get("Authorization") ?? "";
-    const isServiceWorker = authHeader === `Bearer ${service}`;
+    const apiKeyHeader = req.headers.get("apikey") ?? "";
+    const isServiceWorker = apiKeyHeader === service || authHeader === `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""}`;
     let userId: string | null = null;
     if (!isServiceWorker) {
       const userClient = createClient(supabaseUrl, anon, { global: { headers: { Authorization: authHeader } } });
