@@ -195,7 +195,11 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
   Future<void> _extractText(Map<String, dynamic> candidate) async {
     final documentId = candidate['imported_document_id']?.toString();
     if (documentId == null || documentId.isEmpty) return;
-    setState(() => _extracting = true);
+    await _extractDocument(documentId);
+  }
+
+  Future<void> _extractDocument(String documentId) async {
+    if (mounted) setState(() => _extracting = true);
     try {
       var done = false;
       var batches = 0;
@@ -363,11 +367,13 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       final result = Map<String, dynamic>.from(response.data as Map);
       await _load();
       if (!mounted) return;
-      final extracted = result['extracted_characters'] ?? 0;
-      final needsOcr = result['requires_ocr'] == true;
-      _message(needsOcr
-          ? tr('تم حفظ الملف، لكن لم يُستخرج نص قابل للبحث. يحتاج المستند إلى OCR ومراجعة.','File saved, but no searchable text was extracted. OCR and review are required.')
-          : tr('تم حفظ الملف واستخراج ${extracted} حرفًا. أُضيف للمكتبة بحالة غير موثق.','File saved and ${extracted} characters extracted. Added to the library as unverified.'));
+      final documentId = result['document_id']?.toString();
+      if (documentId == null || documentId.isEmpty) {
+        throw Exception(tr('تم الاستيراد لكن لم يرجع النظام رقم المستند.','Import completed without a document ID.'));
+      }
+      // Import stores the original PDF first; extract its text in bounded two-page
+      // requests immediately afterwards so large PDFs do not exhaust one Edge call.
+      await _extractDocument(documentId);
     } catch (e) {
       _message(e.toString(), error: true);
     }
