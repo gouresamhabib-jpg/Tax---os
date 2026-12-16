@@ -1,13 +1,24 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 
+function getServiceKey(): string {
+  const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to legacy service role key */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+}
 const WORKER_ID = "taxos-legal-worker";
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return Response.json({ error: "POST required" }, { status: 405 });
-  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const service = getServiceKey();
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  if (!service || !supabaseUrl || req.headers.get("Authorization") !== `Bearer ${service}`) {
+  if (!service || !supabaseUrl || (req.headers.get("apikey") !== service && req.headers.get("Authorization") !== `Bearer ${legacy}`)) {
     return Response.json({ error: "Unauthorized worker request" }, { status: 401 });
   }
   const admin = createClient(supabaseUrl, service, { db: { schema: "taxos_prototype" }, auth: { persistSession: false, autoRefreshToken: false } });
@@ -25,7 +36,7 @@ Deno.serve(async (req: Request) => {
         if (job.job_type !== "source_scan" || !job.source_id) throw new Error(`Unsupported job type or missing source_id: ${job.job_type}`);
         const response = await fetch(`${supabaseUrl}/functions/v1/tax-source-discovery`, {
           method: "POST",
-          headers: { "Authorization": `Bearer ${service}`, "apikey": service, "Content-Type": "application/json" },
+          headers: { "apikey": service, "Content-Type": "application/json" },
           body: JSON.stringify({ firm_id: job.firm_id, source_id: job.source_id, agent_job_id: job.id }),
           signal: AbortSignal.timeout(140_000),
         });
