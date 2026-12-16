@@ -21,7 +21,8 @@ Deno.serve(async (req: Request) => {
   if (!service || !supabaseUrl || (req.headers.get("apikey") !== service && req.headers.get("Authorization") !== `Bearer ${legacy}`)) {
     return Response.json({ error: "Unauthorized worker request" }, { status: 401 });
   }
-  const admin = createClient(supabaseUrl, service, { db: { schema: "taxos_prototype" }, auth: { persistSession: false, autoRefreshToken: false } });
+  const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? service;
+  const admin = createClient(supabaseUrl, adminKey, { db: { schema: "taxos_prototype" }, auth: { persistSession: false, autoRefreshToken: false } });
   const workerId = `${WORKER_ID}:${crypto.randomUUID()}`;
   const summary = { enqueued: 0, claimed: 0, succeeded: 0, retrying: 0, dead_lettered: 0, errors: [] as string[] };
   try {
