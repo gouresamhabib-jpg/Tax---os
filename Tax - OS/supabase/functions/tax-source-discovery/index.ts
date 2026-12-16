@@ -85,10 +85,13 @@ Deno.serve(async (req: Request) => {
     }
 
     const { data: source, error: sourceError } = await admin.from("tax_import_sources")
-      .select("id,base_url,source_name,is_active,allowed_hosts,discovery_enabled,monitoring_enabled,source_category,trust_level,scan_interval_minutes")
+      .select("id,base_url,source_name,is_active,allowed_hosts,discovery_enabled,monitoring_enabled,source_category,trust_level,scan_interval_minutes,adapter_type,adapter_config,review_required,max_pages_per_scan,consecutive_failures")
       .eq("firm_id", firmId).eq("id", sourceId).single();
     if (sourceError || !source || !source.is_active) return new Response(JSON.stringify({ error: "Active source not found" }), { status: 404, headers: jsonHeaders });
     if (!source.discovery_enabled) return new Response(JSON.stringify({ error: "Discovery is disabled for this source" }), { status: 409, headers: jsonHeaders });
+    const adapterType = source.adapter_type ?? "html";
+    if (!["html", "pdf_repository"].includes(adapterType)) return new Response(JSON.stringify({ error: "This source adapter is registered but not yet supported by the current scanner.", adapter_type: adapterType }), { status: 409, headers: jsonHeaders });
+    const maxPages = Math.max(1, Math.min(MAX_PAGES, Number(source.max_pages_per_scan ?? MAX_PAGES)));
 
     const allowedHosts = Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
     const root = allowedUrl(source.base_url, source.base_url, allowedHosts);
@@ -98,7 +101,7 @@ Deno.serve(async (req: Request) => {
     }), { status: 400, headers: jsonHeaders });
 
     const { data: scanRun, error: runError } = await admin.from("tax_source_scan_runs")
-      .insert({ firm_id: firmId, source_id: sourceId, status: "running" })
+      .insert({ firm_id: firmId, source_id: sourceId, job_id: typeof body.agent_job_id === "string" ? body.agent_job_id : null, status: "running" })
       .select("id").single();
     if (runError || !scanRun) throw new Error("Could not create source scan run: " + (runError?.message ?? "unknown"));
     scanRunId = scanRun.id;
@@ -154,7 +157,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const candidates = new Map<string, { title: string; page: string; type: string; mime: string }>();
-    const pages = [...pageUrls.entries()].slice(0, MAX_PAGES);
+    const pages = [...pageUrls.entries()].slice(0, maxPages);
     for (const [pageUrl, pageTitle] of pages) {
       if (/\.pdf($|\?)/i.test(new URL(pageUrl).pathname + new URL(pageUrl).search)) {
         candidates.set(pageUrl, { title: pageTitle, page: root.href, type: classify(pageTitle, pageUrl), mime: "application/pdf" });
@@ -193,7 +196,9 @@ Deno.serve(async (req: Request) => {
         discovery_metadata: {
           source_category: source.source_category,
           trust_level: source.trust_level,
-          discovery_agent_version: "2.0",
+          discovery_agent_version: "2.1",
+          adapter_type: adapterType,
+          review_required: source.review_required !== false,
         },
       }, { onConflict: "firm_id,source_url", ignoreDuplicates: true }).select("id");
       if (error) throw new Error("Candidate upsert failed: " + error.message);
@@ -208,6 +213,8 @@ Deno.serve(async (req: Request) => {
       last_scanned_at: now.toISOString(),
       last_successful_scan_at: now.toISOString(),
       last_scan_status: "success",
+      consecutive_failures: 0,
+      last_scan_error: null,
       last_etag: rootResponse.etag,
       last_modified_header: rootResponse.lastModified,
       last_content_sha256: rootHash,
@@ -223,7 +230,7 @@ Deno.serve(async (req: Request) => {
       candidates_found: candidates.size,
       candidates_new: inserted,
       candidates_duplicate: duplicates,
-      scan_metadata: { source_category: source.source_category, trust_level: source.trust_level, root_sha256: rootHash },
+      scan_metadata: { source_category: source.source_category, trust_level: source.trust_level, adapter_type: adapterType, review_required: source.review_required !== false, root_sha256: rootHash },
     }).eq("firm_id", firmId).eq("id", scanRunId);
 
     return new Response(JSON.stringify({
@@ -247,7 +254,7 @@ Deno.serve(async (req: Request) => {
         }).eq("firm_id", firmId).eq("id", scanRunId);
       }
       await admin.from("tax_import_sources").update({
-        last_scanned_at: now, last_scan_status: "failed", updated_at: now,
+        last_scanned_at: now, last_scan_status: "failed", consecutive_failures: (Number(source?.consecutive_failures ?? 0) + 1), last_scan_error: message.slice(0, 2000), updated_at: now,
       }).eq("firm_id", firmId).eq("id", sourceId);
     }
     return new Response(JSON.stringify({ error: message }), { status: 500, headers: jsonHeaders });
