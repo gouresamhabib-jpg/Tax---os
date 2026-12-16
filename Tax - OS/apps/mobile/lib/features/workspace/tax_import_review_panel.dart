@@ -46,7 +46,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     setState(() { _loading = true; _error = null; });
     try {
       final results = await Future.wait([
-        _db.from('tax_import_sources').select('id, source_name, base_url, is_active, last_scanned_at, last_scan_status').eq('firm_id', widget.firmId).order('created_at'),
+        _db.from('tax_import_sources').select('id, source_name, base_url, is_active, last_scanned_at, last_scan_status, source_category, trust_level, adapter_type, allowed_hosts, review_required, max_pages_per_scan').eq('firm_id', widget.firmId).order('created_at'),
         _db.from('tax_import_candidates').select('id, source_id, title, source_url, discovered_from_url, detected_document_type, content_type, status, discovered_at, review_notes, imported_document_id').eq('firm_id', widget.firmId).order('discovered_at', ascending: false),
         _db.from('tax_knowledge_tax_types').select('id, name_ar, name_en').eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order'),
       ]);
@@ -75,7 +75,12 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
         'firm_id': widget.firmId,
         'source_name': draft.name,
         'base_url': draft.url,
-        'source_kind': 'official_website',
+        'source_kind': 'registered_source',
+        'source_category': draft.category,
+        'trust_level': draft.trustLevel,
+        'adapter_type': draft.adapterType,
+        'allowed_hosts': draft.allowedHosts,
+        'review_required': true,
         'is_active': true,
       });
       await _load();
@@ -95,6 +100,11 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       await _db.from('tax_import_sources').update({
         'source_name': draft.name,
         'base_url': draft.url,
+        'source_category': draft.category,
+        'trust_level': draft.trustLevel,
+        'adapter_type': draft.adapterType,
+        'allowed_hosts': draft.allowedHosts,
+        'review_required': true,
       }).eq('firm_id', widget.firmId).eq('id', source['id']);
       await _load();
       _message(tr('تم تعديل بيانات الموقع.','Website details updated.'));
@@ -419,7 +429,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
         Text(tr('اكتشاف المستندات من المواقع الرسمية، ثم مراجعتها واعتمادها يدويًا قبل إضافتها للمكتبة.','Discover documents from official sites, then manually review and approve them before adding them to the library.')),
         const SizedBox(height: 16),
         Row(children: [
-          Expanded(child: Text(tr('المصادر الرسمية','Official sources'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+          Expanded(child: Text(tr('مصادر المعرفة القانونية','Legal knowledge sources'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
           if (widget.canManage) FilledButton.tonalIcon(
             onPressed: _addSource,
             icon: const Icon(Icons.add_link),
@@ -431,12 +441,12 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
           Card(child: ListTile(
             leading: const Icon(Icons.public),
             title: Text(source['source_name'].toString()),
-            subtitle: Text('${source['base_url']}\n${tr('آخر فحص: ','Last scan: ')}${source['last_scanned_at'] ?? tr('لم يتم بعد','Not scanned yet')}'),
+            subtitle: Text('${source['base_url']}\n${tr('الفئة: ','Category: ')}${source['source_category'] ?? 'official'} • ${tr('الموثوقية: ','Trust: ')}${source['trust_level'] ?? 'unverified'} • ${tr('الموصل: ','Adapter: ')}${source['adapter_type'] ?? 'html'}\n${tr('آخر فحص: ','Last scan: ')}${source['last_scanned_at'] ?? tr('لم يتم بعد','Not scanned yet')}'),
             isThreeLine: true,
             trailing: widget.canManage ? Wrap(children: [
               IconButton(tooltip: tr('تعديل المصدر','Edit source'), onPressed: () => _editSource(source), icon: const Icon(Icons.edit_outlined)),
               IconButton(tooltip: tr('حذف المصدر','Delete source'), onPressed: () => _deleteSource(source), icon: const Icon(Icons.delete_outline, color: Colors.red)),
-              IconButton(tooltip: tr('فحص الآن','Scan now'), onPressed: _scanning || source['is_active'] != true ? null : () => _scan(source),
+              IconButton(tooltip: tr('فحص الآن','Scan now'), onPressed: _scanning || source['is_active'] != true || !['html', 'pdf_repository'].contains(source['adapter_type'] ?? 'html') ? null : () => _scan(source),
                 icon: _scanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync)),
             ]) : null,
           )),
@@ -557,9 +567,13 @@ class _CandidateEditDialogState extends State<_CandidateEditDialog> {
 }
 
 class _ImportSourceDraft {
-  const _ImportSourceDraft({required this.name, required this.url});
+  const _ImportSourceDraft({required this.name, required this.url, required this.category, required this.trustLevel, required this.adapterType, required this.allowedHosts});
   final String name;
   final String url;
+  final String category;
+  final String trustLevel;
+  final String adapterType;
+  final List<String> allowedHosts;
 }
 
 class _ImportSourceDialog extends StatefulWidget {
@@ -573,6 +587,10 @@ class _ImportSourceDialog extends StatefulWidget {
 class _ImportSourceDialogState extends State<_ImportSourceDialog> {
   final _name = TextEditingController();
   final _url = TextEditingController();
+  final _allowedHosts = TextEditingController();
+  String _category = 'official';
+  String _trustLevel = 'primary';
+  String _adapterType = 'html';
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
   @override
@@ -580,14 +598,19 @@ class _ImportSourceDialogState extends State<_ImportSourceDialog> {
     super.initState();
     _name.text = widget.source?['source_name']?.toString() ?? '';
     _url.text = widget.source?['base_url']?.toString() ?? '';
+    final hosts = widget.source?['allowed_hosts'];
+    _allowedHosts.text = hosts is List ? hosts.join(', ') : (Uri.tryParse(_url.text)?.host ?? '');
+    _category = widget.source?['source_category']?.toString() ?? 'official';
+    _trustLevel = widget.source?['trust_level']?.toString() ?? 'primary';
+    _adapterType = widget.source?['adapter_type']?.toString() ?? 'html';
   }
   @override
-  void dispose() { _name.dispose(); _url.dispose(); super.dispose(); }
+  void dispose() { _name.dispose(); _url.dispose(); _allowedHosts.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.source == null ? tr('إضافة موقع رسمي جديد','Add a new official website') : tr('تعديل الموقع الرسمي','Edit official website')),
-    content: SizedBox(width: 500, child: Column(mainAxisSize: MainAxisSize.min, children: [
+    title: Text(widget.source == null ? tr('إضافة مصدر قانوني','Add a legal source') : tr('تعديل المصدر القانوني','Edit legal source')),
+    content: SizedBox(width: 540, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextField(controller: _name, decoration: InputDecoration(
         labelText: tr('اسم الجهة / الموقع *','Agency / website name *'),
         border: const OutlineInputBorder(),
@@ -595,11 +618,21 @@ class _ImportSourceDialogState extends State<_ImportSourceDialog> {
       const SizedBox(height: 12),
       TextField(controller: _url, keyboardType: TextInputType.url, decoration: InputDecoration(
         labelText: tr('الرابط الأساسي *','Base URL *'),
-        hintText: 'https://example.gov.eg',
-        helperText: tr('يجب أن يكون رابط HTTPS لموقع رسمي. الفحص يقتصر على نفس النطاق.','Must be an HTTPS URL for an official website. Scanning is restricted to the same host.'),
+        hintText: 'https://example.com/legal',
+        helperText: tr('استخدم HTTPS. سيتم فحص النطاقات المدرجة صراحةً فقط.','Use HTTPS. Only explicitly allowlisted hostnames will be scanned.'),
         border: const OutlineInputBorder(),
       )),
-    ])),
+      const SizedBox(height: 12),
+      TextField(controller: _allowedHosts, decoration: InputDecoration(labelText: tr('النطاقات المسموح بها (افصل بينها بفاصلة) *','Allowed hostnames (comma-separated) *'), helperText: tr('أضف النطاق الأساسي وأي نطاقات تحويل أو ملفات تابعة تثق بها.','Include the base hostname and any trusted redirect or file hosts.'), border: const OutlineInputBorder())),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(value: _category, decoration: InputDecoration(labelText: tr('فئة المصدر','Source category')), items: const ['official','judicial','professional','academic','internal'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _category = v ?? 'official')),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(value: _trustLevel, decoration: InputDecoration(labelText: tr('مستوى الموثوقية','Trust level')), items: const ['primary','official_secondary','professional','academic','unverified'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _trustLevel = v ?? 'unverified')),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(value: _adapterType, decoration: InputDecoration(labelText: tr('نوع الموصل','Connector type')), items: const ['html','pdf_repository','sitemap','rss','manual','search_api'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _adapterType = v ?? 'html')),
+      const SizedBox(height: 8),
+      Text(tr('الموصلات HTML وPDF Repository متاحة للفحص الحالي. بقية الموصلات تُسجل الآن وتُفعّل عند استكمال محركاتها.','HTML and PDF Repository are supported by the current scanner. Other adapters can be registered now and will be enabled when their connectors are implemented.'), style: Theme.of(context).textTheme.bodySmall),
+    ]))),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
       FilledButton(onPressed: () {
@@ -608,9 +641,17 @@ class _ImportSourceDialogState extends State<_ImportSourceDialog> {
         if (name.isEmpty || raw.isEmpty) return;
         if (!raw.startsWith('https://')) raw = 'https://$raw';
         final uri = Uri.tryParse(raw);
-        if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
-            uri.userInfo.isNotEmpty || !uri.host.endsWith('.gov.eg')) return;
-        Navigator.pop(context, _ImportSourceDraft(name: name, url: uri.replace(fragment: '').toString()));
+        if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) return;
+        final hosts = _allowedHosts.text.split(',').map((v) => v.trim().toLowerCase()).where((v) => v.isNotEmpty).toSet();
+        hosts.add(uri.host.toLowerCase());
+        final validHost = RegExp(r'^[a-z0-9.-]+
+      }, child: Text(tr('حفظ','Save'))),
+    ],
+  );
+}
+);
+        if (hosts.any((h) => !validHost.hasMatch(h) || h.startsWith('.') || h.endsWith('.') || h.contains('..') || h.contains(':'))) return;
+        Navigator.pop(context, _ImportSourceDraft(name: name, url: uri.replace(fragment: '').toString(), category: _category, trustLevel: _trustLevel, adapterType: _adapterType, allowedHosts: hosts.toList()));
       }, child: Text(tr('حفظ','Save'))),
     ],
   );
