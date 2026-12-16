@@ -31,6 +31,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
   String? _error;
   String _filter = 'pending';
   bool _scanning = false;
+  bool _extracting = false;
 
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -188,6 +189,52 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       _message(e.toString(), error: true);
     } finally {
       if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  Future<void> _extractText(Map<String, dynamic> candidate) async {
+    final documentId = candidate['imported_document_id']?.toString();
+    if (documentId == null || documentId.isEmpty) return;
+    setState(() => _extracting = true);
+    try {
+      var done = false;
+      var batches = 0;
+      Map<String, dynamic> result = {};
+      while (!done && batches < 260) {
+        final response = await Supabase.instance.client.functions.invoke(
+          'tax-document-extract',
+          body: {'firm_id': widget.firmId, 'document_id': documentId},
+        );
+        if (response.status < 200 || response.status >= 300) {
+          throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
+        }
+        result = Map<String, dynamic>.from(response.data as Map);
+        done = result['done'] == true;
+        batches++;
+      }
+      if (!done) {
+        throw Exception(tr(
+          'تم إيقاف المعالجة بعد عدد كبير من الدفعات. اضغط استخراج النص مرة أخرى لاستكمالها.',
+          'Processing paused after many batches. Select Extract text again to resume.',
+        ));
+      }
+      await _load();
+      if (!mounted) return;
+      if (result['requires_ocr'] == true) {
+        _message(tr(
+          'اكتملت مراجعة صفحات الملف، لكن لم يُعثر على نص قابل للاستخراج؛ يحتاج الملف إلى OCR.',
+          'All pages were checked, but no selectable text was found. OCR is required.',
+        ));
+      } else {
+        _message(tr(
+          'تم استخراج النص بنجاح: ${result['extracted_characters'] ?? 0} حرف من ${result['total_pages'] ?? 0} صفحة.',
+          'Text extracted: ${result['extracted_characters'] ?? 0} characters from ${result['total_pages'] ?? 0} pages.',
+        ));
+      }
+    } catch (e) {
+      _message(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _extracting = false);
     }
   }
 
@@ -416,7 +463,16 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
                     IconButton(tooltip: tr('تعديل بيانات المستند','Edit candidate'), onPressed: () => _editCandidate(item), icon: const Icon(Icons.edit_outlined)),
                   if (pending) IconButton(tooltip: tr('اعتماد','Approve'), onPressed: () => _review(item, approve: true), icon: const Icon(Icons.check_circle_outline, color: Colors.green)),
                   if (pending) IconButton(tooltip: tr('استبعاد','Reject'), onPressed: () => _review(item, approve: false), icon: const Icon(Icons.remove_circle_outline)),
-                  if (item['status'] == 'imported') IconButton(tooltip: tr('عرض النص والملف المحفوظ','View extracted text and stored file'), onPressed: () => _viewExtractedText(item), icon: const Icon(Icons.description_outlined)),
+                  if (item['status'] == 'imported') ...[
+                    IconButton(
+                      tooltip: tr('استخراج النص من الملف','Extract text from PDF'),
+                      onPressed: _extracting ? null : () => _extractText(item),
+                      icon: _extracting
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.text_snippet_outlined),
+                    ),
+                    IconButton(tooltip: tr('عرض النص والملف المحفوظ','View extracted text and stored file'), onPressed: () => _viewExtractedText(item), icon: const Icon(Icons.description_outlined)),
+                  ],
                 ]) : item['status'] == 'imported' ? IconButton(
                   tooltip: tr('عرض النص والملف المحفوظ','View extracted text and stored file'),
                   onPressed: () => _viewExtractedText(item),
