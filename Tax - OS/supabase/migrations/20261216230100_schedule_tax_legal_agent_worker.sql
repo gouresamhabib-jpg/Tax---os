@@ -49,12 +49,11 @@ begin
     return;
   end if;
 
-  if not exists (
-    select 1 from vault.decrypted_secrets
+  if (
+    select count(distinct name)
+    from vault.decrypted_secrets
     where name in ('taxos_supabase_url', 'taxos_supabase_secret_key')
-    group by 1
-    having count(distinct name) = 2
-  ) then
+  ) < 2 then
     raise notice 'TaxOS worker was not scheduled. Add both required secrets to Vault first.';
     return;
   end if;
