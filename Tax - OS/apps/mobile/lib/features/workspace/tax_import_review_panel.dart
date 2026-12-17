@@ -396,6 +396,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
 
   String _status(String value) => switch (value) {
     'pending' => tr('بانتظار المراجعة','Pending review'),
+    'importing' => tr('جارٍ الاستيراد','Import in progress'),
     'approved' => tr('معتمد','Approved'),
     'rejected' => tr('مستبعد','Rejected'),
     'imported' => tr('أضيف للمكتبة','Added to library'),
