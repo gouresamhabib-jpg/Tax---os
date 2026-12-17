@@ -91,12 +91,13 @@ Deno.serve(async (req: Request) => {
     // Release imports abandoned by a crashed function. The token prevents an
     // older invocation from completing after a newer invocation has claimed it.
     const staleBefore = new Date(Date.now() - 30 * 60_000).toISOString();
-    await admin.from("tax_import_candidates").update({
+    const { error: staleReleaseError } = await admin.from("tax_import_candidates").update({
       status: "pending",
       processing_started_at: null,
       processing_token: null,
       last_processing_error: "Previous import lease expired; safe to retry.",
     }).eq("firm_id", firm_id).eq("status", "importing").lt("processing_started_at", staleBefore);
+    if (staleReleaseError) throw staleReleaseError;
 
     const { data: candidate, error: candidateError } = await admin.from("tax_import_candidates")
       .select("id,firm_id,source_id,title,source_url,detected_document_type,status")
