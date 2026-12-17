@@ -6,14 +6,14 @@ project_id = "taxos-local"
 [api]
 enabled = true
 port = 54321
-schemas = ["public", "storage", "graphql_public"]
+schemas = ["public", "storage", "graphql_public", "taxos_prototype"]
 extra_search_path = ["public", "extensions"]
 max_rows = 1000
 
 [db]
 port = 54322
 shadow_port = 54320
-major_version = 15
+major_version = 17
 
 [db.pooler]
 enabled = false
@@ -23,9 +23,9 @@ default_pool_size = 20
 max_client_conn = 100
 
 [db.migrations]
-# Project convention: migrations live in database/migrations/
-# Symlink or copy to supabase/migrations/ before `supabase db push`,
-# OR run: supabase db push --db-url <url> with manual migration apply.
+# Application migrations are maintained in database/migrations/.
+# Supabase CLI reads supabase/migrations/, so sync database/migrations/*.sql
+# into this directory before local reset or hosted migration commands.
 schema_paths = []
 
 [db.seed]
@@ -37,7 +37,7 @@ enabled = true
 port = 54323
 api_url = "http://127.0.0.1"
 
-[inbucket]
+[local_smtp]
 enabled = true
 port = 54324
 
@@ -54,7 +54,7 @@ enable_signup = true
 enable_anonymous_sign_ins = false
 
 [auth.email]
-enable_signup = true
+enabled = true
 double_confirm_changes = true
 enable_confirmations = false
 
@@ -69,3 +69,11 @@ enabled = true
 
 [analytics]
 enabled = false
+
+# These two endpoints use the project Secret Key in the apikey header.
+# Their handlers validate the key. The user-facing import endpoint stays JWT-protected.
+[functions.tax-legal-agent-worker]
+verify_jwt = false
+
+[functions.tax-source-discovery]
+verify_jwt = false

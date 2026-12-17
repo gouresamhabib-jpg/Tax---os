@@ -128,10 +128,8 @@ create table if not exists taxos_prototype.tax_agent_job_events (
     references taxos_prototype.tax_agent_jobs(firm_id, id) on delete cascade
 );
 
-alter table taxos_prototype.tax_source_scan_runs
-  add constraint tax_source_scan_runs_job_fk
-  foreign key (firm_id, job_id)
-  references taxos_prototype.tax_agent_jobs(firm_id, id) on delete set null;
+-- The composite job FK is added by the following compatibility migration,
+-- which uses ON DELETE SET NULL (job_id) and is safe when the constraint exists.
 
 create index if not exists tax_agent_jobs_claim_idx
   on taxos_prototype.tax_agent_jobs (priority asc, available_at asc, created_at asc)
