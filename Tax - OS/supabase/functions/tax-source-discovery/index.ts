@@ -109,7 +109,7 @@ async function sha256(value: string): Promise<string> {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  let admin: ReturnType<typeof createClient> | null = null;
+  let admin: any = null;
   let firmId: string | null = null;
   let sourceId: string | null = null;
   let scanRunId: string | null = null;
@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
     const isServiceWorker = apiKeyHeader === service || authHeader === `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""}`;
     let userId: string | null = null;
     if (!isServiceWorker) {
-      const userClient = createClient(supabaseUrl, anon, { global: { headers: { Authorization: authHeader } } });
+      const userClient = createClient<any>(supabaseUrl, anon, { global: { headers: { Authorization: authHeader } } });
       const { data: userData, error: userError } = await userClient.auth.getUser();
       if (userError || !userData.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
       userId = userData.user.id;
@@ -137,7 +137,7 @@ Deno.serve(async (req: Request) => {
     if (!firmId || !sourceId) return new Response(JSON.stringify({ error: "firm_id and source_id are required" }), { status: 400, headers: jsonHeaders });
 
     const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? service;
-    admin = createClient(supabaseUrl, adminKey, { db: { schema: "taxos_prototype" } });
+    admin = createClient<any>(supabaseUrl, adminKey).schema("taxos_prototype");
     if (!isServiceWorker) {
       const { data: membership } = await admin.from("firm_memberships")
         .select("id, role, status").eq("firm_id", firmId).eq("user_id", userId)
