@@ -8,6 +8,34 @@ const cors = {
 };
 const MAX_BYTES = 20 * 1024 * 1024;
 
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Document exceeded configured import limit");
+        throw new Error(`Document exceeds the ${Math.floor(maxBytes / (1024 * 1024))} MB import limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
 function cleanHtml(input: string): string {
   return input
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -193,10 +221,7 @@ Deno.serve(async (req: Request) => {
       if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
         throw new Error("Document exceeds the 20 MB import limit (Content-Length: " + contentLength + " bytes)");
       }
-      bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.length > MAX_BYTES) {
-        throw new Error("Document exceeds the 20 MB import limit (" + bytes.length + " bytes)");
-      }
+      bytes = await readBodyWithLimit(response, MAX_BYTES);
       if (bytes.length > 0) break;
       lastEmptyResponse = "HTTP " + response.status +
         ", content-type=" + (response.headers.get("content-type") ?? "unknown") +
