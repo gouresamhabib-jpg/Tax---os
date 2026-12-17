@@ -70,6 +70,48 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+
+  deno-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Legal Agent Edge Functions
+        run: |
+          deno check "Tax - OS/supabase/functions/tax-legal-agent-worker/index.ts"
+          deno check "Tax - OS/supabase/functions/tax-source-discovery/index.ts"
+          deno check "Tax - OS/supabase/functions/tax-source-import/index.ts"
+
+  replay-migrations:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: "Tax - OS"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+
+      - name: Start disposable local Supabase
+        run: supabase start
+
+      - name: Replay all migrations and seeds
+        run: supabase db reset
+
+      - name: Stop disposable local Supabase
+        if: always()
+        run: supabase stop --no-backup
+
       - name: Deploy to Cloudflare Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: bash
