@@ -53,6 +53,12 @@ function extFor(mime: string): string {
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const headers = { ...cors, "Content-Type": "application/json" };
+  let admin: ReturnType<typeof createClient> | null = null;
+  let firmId: string | null = null;
+  let candidateId: string | null = null;
+  let processingToken: string | null = null;
+  let createdDocumentId: string | null = null;
+  let uploadedStoragePath: string | null = null;
   try {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -64,7 +70,10 @@ Deno.serve(async (req: Request) => {
     if (authError || !auth.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers });
 
     const requestBody = await req.json();
-    const { firm_id, candidate_id } = requestBody;
+    firmId = typeof requestBody.firm_id === "string" ? requestBody.firm_id : null;
+    candidateId = typeof requestBody.candidate_id === "string" ? requestBody.candidate_id : null;
+    const firm_id = firmId;
+    const candidate_id = candidateId;
     const taxTypeIds: string[] = Array.isArray(requestBody.tax_type_ids)
       ? [...new Set(requestBody.tax_type_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
       : (typeof requestBody.tax_type_id === "string" && requestBody.tax_type_id.length > 0 ? [requestBody.tax_type_id] : []);
@@ -72,12 +81,22 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
     }
 
-    const admin = createClient(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } });
+    admin = createClient(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } });
     const { data: membership } = await admin.from("firm_memberships")
       .select("id,role,status").eq("firm_id", firm_id).eq("user_id", auth.user.id).eq("status", "active").maybeSingle();
     if (!membership || !["owner", "admin", "manager"].includes(membership.role)) {
       return new Response(JSON.stringify({ error: "Only firm managers can import approved sources" }), { status: 403, headers });
     }
+
+    // Release imports abandoned by a crashed function. The token prevents an
+    // older invocation from completing after a newer invocation has claimed it.
+    const staleBefore = new Date(Date.now() - 30 * 60_000).toISOString();
+    await admin.from("tax_import_candidates").update({
+      status: "pending",
+      processing_started_at: null,
+      processing_token: null,
+      last_processing_error: "Previous import lease expired; safe to retry.",
+    }).eq("firm_id", firm_id).eq("status", "importing").lt("processing_started_at", staleBefore);
 
     const { data: candidate, error: candidateError } = await admin.from("tax_import_candidates")
       .select("id,firm_id,source_id,title,source_url,detected_document_type,status")
@@ -91,6 +110,24 @@ Deno.serve(async (req: Request) => {
     const allowedHosts = Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
     const sourceUrl = safeSourceUrl(candidate.source_url, allowedHosts);
     if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the source's explicit HTTPS host allowlist" }), { status: 400, headers });
+
+    processingToken = crypto.randomUUID();
+    const { data: claimedCandidate, error: claimError } = await admin.from("tax_import_candidates")
+      .update({
+        status: "importing",
+        processing_started_at: new Date().toISOString(),
+        processing_token: processingToken,
+        last_processing_error: null,
+      })
+      .eq("firm_id", firm_id)
+      .eq("id", candidate_id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+    if (claimError) throw claimError;
+    if (!claimedCandidate) {
+      return new Response(JSON.stringify({ error: "This candidate is already being imported or has already been reviewed." }), { status: 409, headers });
+    }
 
     let currentUrl = sourceUrl;
     let response: Response | null = null;
@@ -153,7 +190,9 @@ Deno.serve(async (req: Request) => {
     const extension = extFor(mime);
     const contentSha256 = await sha256(bytes);
     const documentId = crypto.randomUUID();
+    createdDocumentId = documentId;
     const storagePath = firm_id + "/" + documentId + "/original." + extension;
+    uploadedStoragePath = storagePath;
 
     let extractedText: string | null = null;
     let extractionNote: string | null = null;
@@ -209,12 +248,16 @@ Deno.serve(async (req: Request) => {
       throw linkError;
     }
 
-    const { error: updateError } = await admin.from("tax_import_candidates").update({
+    const { data: completedCandidate, error: updateError } = await admin.from("tax_import_candidates").update({
       status: "imported", imported_document_id: documentId,
       content_sha256: contentSha256, canonical_url: finalUrl.href,
       reviewed_by_membership_id: membership.id, reviewed_at: new Date().toISOString(),
-    }).eq("firm_id", firm_id).eq("id", candidate_id).eq("status", "pending");
+      processing_started_at: null, processing_token: null, last_processing_error: null,
+    }).eq("firm_id", firm_id).eq("id", candidate_id)
+      .eq("status", "importing").eq("processing_token", processingToken)
+      .select("id").maybeSingle();
     if (updateError) throw updateError;
+    if (!completedCandidate) throw new Error("Import claim expired before the candidate could be finalized.");
 
     return new Response(JSON.stringify({
       success: true, document_id: documentId, storage_path: storagePath,
@@ -223,6 +266,23 @@ Deno.serve(async (req: Request) => {
       requires_ocr: isPdf && !extractedText,
     }), { headers });
   } catch (error) {
-    return new Response(JSON.stringify({ error: String(error) }), { status: 500, headers });
+    const message = error instanceof Error ? error.message : String(error);
+    if (admin && firmId && candidateId && processingToken) {
+      await admin.from("tax_import_candidates").update({
+        status: "pending",
+        processing_started_at: null,
+        processing_token: null,
+        last_processing_error: message.slice(0, 2000),
+      }).eq("firm_id", firmId).eq("id", candidateId)
+        .eq("status", "importing").eq("processing_token", processingToken);
+    }
+    if (admin && firmId && createdDocumentId) {
+      await admin.from("tax_knowledge_documents").delete()
+        .eq("firm_id", firmId).eq("id", createdDocumentId);
+    }
+    if (admin && uploadedStoragePath) {
+      await admin.storage.from("tax-legal-sources").remove([uploadedStoragePath]);
+    }
+    return new Response(JSON.stringify({ error: message }), { status: 500, headers });
   }
 });
