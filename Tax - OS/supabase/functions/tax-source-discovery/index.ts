@@ -283,8 +283,9 @@ Deno.serve(async (req: Request) => {
     const { error: updateSourceError } = await admin.from("tax_import_sources").update({
       last_scanned_at: now.toISOString(),
       last_successful_scan_at: now.toISOString(),
-      last_scan_status: "success",
+      last_scan_status: budgetExhausted ? "partial" : "success",
       consecutive_failures: 0,
+      disabled_until: null,
       last_scan_error: null,
       last_etag: rootResponse.etag,
       last_modified_header: rootResponse.lastModified,
