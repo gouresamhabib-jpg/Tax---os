@@ -49,6 +49,24 @@ revoke all on function taxos_prototype.enqueue_due_tax_source_scans(integer) fro
 grant usage on schema taxos_prototype to service_role;
 grant execute on function taxos_prototype.claim_tax_agent_jobs(text, integer) to service_role;
 grant execute on function taxos_prototype.enqueue_due_tax_source_scans(integer) to service_role;
+
+-- Serialize document imports so concurrent requests cannot create duplicate
+-- legal-library documents from the same pending candidate.
+alter table taxos_prototype.tax_import_candidates
+  add column if not exists processing_started_at timestamptz,
+  add column if not exists processing_token uuid;
+
+alter table taxos_prototype.tax_import_candidates
+  drop constraint if exists tax_import_candidates_status_check;
+
+alter table taxos_prototype.tax_import_candidates
+  add constraint tax_import_candidates_status_check
+  check (status in ('pending','approved','rejected','importing','imported'));
+
+create index if not exists tax_import_candidates_import_lease_idx
+  on taxos_prototype.tax_import_candidates (processing_started_at)
+  where status = 'importing';
+
  
 -- Record job creation and status transitions in the append-only audit table.
 create or replace function private.record_tax_agent_job_event()
