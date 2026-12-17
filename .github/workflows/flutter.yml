@@ -113,6 +113,9 @@ jobs:
         with:
           version: 3.6.0
 
+      - name: Sync application migrations into the Supabase CLI directory
+        run: cp database/migrations/*.sql supabase/migrations/
+
       - name: Start disposable local Supabase
         run: supabase start
 
