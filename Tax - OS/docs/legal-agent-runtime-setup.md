@@ -30,6 +30,10 @@ The read-only comparison between the old project and Primary found:
 
 Migration `20261216230200_tax_legal_sources_storage_reconcile.sql` creates both private buckets and their object policies, but it does **not** copy file bytes. Before enabling document download/import workflows, transfer the 43 objects from the old project to Primary while preserving each bucket ID, object path, and content type. Keep the old objects untouched until the new copies are verified. This transfer has not been performed.
 
+## Local migration replay
+
+The `replay-migrations` job in the existing **Flutter quality checks** workflow is manual-only. Run it from GitHub Actions on the feature branch when Docker image registries are available. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary.
+
 ## Preflight validation
 
 The GitHub workflow `Supabase Edge Function checks` runs `deno check` on the worker, discovery, and import functions for pull requests and pushes to `main`. A successful Flutter build alone does not validate these Deno functions.
