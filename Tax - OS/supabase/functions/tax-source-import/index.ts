@@ -103,7 +103,7 @@ function getServiceKey(): string {
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const headers = { ...cors, "Content-Type": "application/json" };
-  let admin: ReturnType<typeof createClient> | null = null;
+  let admin: any = null;
   let firmId: string | null = null;
   let candidateId: string | null = null;
   let processingToken: string | null = null;
@@ -117,7 +117,7 @@ Deno.serve(async (req: Request) => {
     const serviceKey = getServiceKey();
     if (!serviceKey) throw new Error("Supabase server key is not configured.");
     const authHeader = req.headers.get("Authorization") ?? "";
-    const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
+    const userClient = createClient<any>(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
     const { data: auth, error: authError } = await userClient.auth.getUser();
     if (authError || !auth.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers });
 
@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
     }
 
-    admin = createClient(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } });
+    admin = createClient<any>(supabaseUrl, serviceKey).schema("taxos_prototype");
     const { data: membership } = await admin.from("firm_memberships")
       .select("id,role,status").eq("firm_id", firm_id).eq("user_id", auth.user.id).eq("status", "active").maybeSingle();
     if (!membership || !["owner", "admin", "manager"].includes(membership.role)) {
