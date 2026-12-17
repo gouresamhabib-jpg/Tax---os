@@ -20,6 +20,16 @@
 
 This runbook is for the **Primary** Supabase project. It does not deploy anything by itself.
 
+## Storage data transfer still required
+
+The read-only comparison between the old project and Primary found:
+
+- Old project: 42 objects in `tax-legal-sources` and 1 object in `taxos-client-documents` (about 55.6 MiB total).
+- Primary: zero Storage objects.
+- The corresponding 42 knowledge-document records and 1 client-document record already exist in Primary and their `storage_path` values match the old objects.
+
+Migration `20261216230200_tax_legal_sources_storage_reconcile.sql` creates both private buckets and their object policies, but it does **not** copy file bytes. Before enabling document download/import workflows, transfer the 43 objects from the old project to Primary while preserving each bucket ID, object path, and content type. Keep the old objects untouched until the new copies are verified. This transfer has not been performed.
+
 ## Preflight validation
 
 The GitHub workflow `Supabase Edge Function checks` runs `deno check` on the worker, discovery, and import functions for pull requests and pushes to `main`. A successful Flutter build alone does not validate these Deno functions.
