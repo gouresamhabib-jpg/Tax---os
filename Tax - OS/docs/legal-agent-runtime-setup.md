@@ -38,7 +38,9 @@ Deploy these functions from this project:
 - `tax-source-discovery`
 - `tax-source-import`
 
-The checked-in `supabase/config.toml` sets `verify_jwt = false` only for the worker and discovery endpoints. Both handlers independently validate the project Secret Key in the `apikey` header. The import endpoint remains JWT-protected and authorizes the signed-in firm manager.
+The checked-in `supabase/config.toml` sets `verify_jwt = false` only for the worker and discovery endpoints. When deploying with the Supabase CLI, deploy from this project directory so those settings are applied. If deploying through the Dashboard, confirm that JWT verification is disabled for these two functions only.
+
+Both handlers independently validate the project Secret Key in the `apikey` header. The import endpoint remains JWT-protected and authorizes the signed-in firm manager.
 
 Do not add an `Authorization: Bearer sb_secret_...` header. Secret API keys belong in `apikey` only.
 
