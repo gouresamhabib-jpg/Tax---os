@@ -18,6 +18,10 @@
 
 This runbook is for the **Primary** Supabase project. It does not deploy anything by itself.
 
+## 1. Validate the Edge Function source
+
+The GitHub workflow `Supabase Edge Function checks` runs `deno check` on the worker, discovery, and import functions for pull requests and pushes to `main`. A successful Flutter build alone does not validate these Deno functions.
+
 ## 1. Enable the required database extensions
 
 In Supabase Dashboard → Database → Extensions, enable:
