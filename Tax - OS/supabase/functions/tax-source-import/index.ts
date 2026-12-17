@@ -50,6 +50,17 @@ function extFor(mime: string): string {
   return mime === "application/pdf" ? "pdf" : "html";
 }
 
+function getPublishableKey(): string {
+  const raw = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy anon key */ }
+  }
+  return Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+}
+
 function getServiceKey(): string {
   const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
   if (raw) {
@@ -73,7 +84,8 @@ Deno.serve(async (req: Request) => {
   try {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const anonKey = getPublishableKey();
+    if (!anonKey) throw new Error("Supabase publishable key is not configured.");
     const serviceKey = getServiceKey();
     if (!serviceKey) throw new Error("Supabase server key is not configured.");
     const authHeader = req.headers.get("Authorization") ?? "";
