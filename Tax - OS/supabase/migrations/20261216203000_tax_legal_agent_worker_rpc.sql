@@ -107,4 +107,4 @@ grant usage on schema taxos_prototype to service_role;
 grant execute on function taxos_prototype.recover_stale_tax_agent_jobs() to service_role;
 
 -- Audit events are written only by the SECURITY DEFINER trigger.
-revoke update, delete, truncate on taxos_prototype.tax_agent_job_events from service_role;
+revoke insert, update, delete, truncate on taxos_prototype.tax_agent_job_events from service_role;
