@@ -1,0 +1,35 @@
+name: Supabase Edge Function checks
+
+on:
+  pull_request:
+    paths:
+      - "Tax - OS/supabase/functions/**"
+      - ".github/workflows/supabase-edge-functions.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "Tax - OS/supabase/functions/**"
+      - ".github/workflows/supabase-edge-functions.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deno-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Legal Agent Edge Functions
+        run: |
+          deno check "Tax - OS/supabase/functions/tax-legal-agent-worker/index.ts"
+          deno check "Tax - OS/supabase/functions/tax-source-discovery/index.ts"
+          deno check "Tax - OS/supabase/functions/tax-source-import/index.ts"
