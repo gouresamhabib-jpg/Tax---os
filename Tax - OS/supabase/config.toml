@@ -23,9 +23,9 @@ default_pool_size = 20
 max_client_conn = 100
 
 [db.migrations]
-# Project convention: migrations live in database/migrations/
-# Symlink or copy to supabase/migrations/ before `supabase db push`,
-# OR run: supabase db push --db-url <url> with manual migration apply.
+# Application migrations are maintained in database/migrations/.
+# Supabase CLI reads supabase/migrations/, so sync database/migrations/*.sql
+# into this directory before local reset or hosted migration commands.
 schema_paths = []
 
 [db.seed]
