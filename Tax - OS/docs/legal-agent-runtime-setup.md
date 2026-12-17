@@ -10,15 +10,17 @@
 > - `20261216225423 taxos_row_level_security_baseline`
 > - `20261216225452 taxos_authenticated_access_grants`
 >
-> The repository still contains older migrations (from `20260717100000` through `20261216210000`), and the five Primary baseline migration files are not present in the repository. **Do not run `supabase db push`, `migration repair`, or deploy the Legal Agent migrations to Primary until a complete schema baseline has been captured in Git and every older migration has been reconciled against it.**
+> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27's new runtime migrations are versioned after the Primary baseline (`20261216230000` and `20261216230100`).
 >
-> `migration repair` changes only the migration-history table; it does not execute or validate the SQL. Marking old migrations as applied without verifying their effects would make fresh environments non-reproducible. The current Primary schema already contains the Legal Agent foundation, but the PR #27 worker/import/audit deltas are not all present yet.
+> **Do not run `supabase db push` or `migration repair` against Primary yet.** First require the disposable GitHub migration-replay workflow to pass. Then compare the complete schema produced by replay with Primary and confirm every pre-baseline migration's effects are present. Only after that verification should the older local migration versions be marked as applied in Primary's migration history; that history repair is a separate production tracking change and has not been performed.
+>
+> `migration repair` changes only the migration-history table; it does not execute or validate SQL. The current Primary schema already contains the Legal Agent foundation, but the PR #27 worker/import/audit deltas are not all present yet.
 >
 > This runbook describes the runtime prerequisites only. It is not authorization to change the Primary database.
 
 This runbook is for the **Primary** Supabase project. It does not deploy anything by itself.
 
-## 1. Validate the Edge Function source
+## Preflight validation
 
 The GitHub workflow `Supabase Edge Function checks` runs `deno check` on the worker, discovery, and import functions for pull requests and pushes to `main`. A successful Flutter build alone does not validate these Deno functions.
 
