@@ -104,6 +104,7 @@ jobs:
           deno check "Tax - OS/supabase/functions/tax-source-import/index.ts"
 
   replay-migrations:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
