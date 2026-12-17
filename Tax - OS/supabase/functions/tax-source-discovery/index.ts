@@ -10,6 +10,17 @@ const jsonHeaders = { ...cors, "Content-Type": "application/json" };
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
 const MAX_PAGES = 26;
 
+function getPublishableKey(): string {
+  const raw = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy anon key */ }
+  }
+  return Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+}
+
 function getServiceKey(): string {
   const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
   if (raw) {
@@ -76,7 +87,8 @@ Deno.serve(async (req: Request) => {
   try {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers: jsonHeaders });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const anon = getPublishableKey();
+    if (!anon) throw new Error("Supabase publishable key is not configured.");
     const service = getServiceKey();
     const authHeader = req.headers.get("Authorization") ?? "";
     const apiKeyHeader = req.headers.get("apikey") ?? "";
