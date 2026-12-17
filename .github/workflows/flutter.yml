@@ -8,6 +8,8 @@ on:
       - "Tax - OS/apps/mobile/**"
       - "Tax - OS/supabase/functions/**"
       - "Tax - OS/supabase/migrations/**"
+      - "Tax - OS/database/migrations/**"
+      - "Tax - OS/database/seeds/**"
       - ".github/workflows/flutter.yml"
   push:
     branches:
@@ -16,6 +18,8 @@ on:
       - "Tax - OS/apps/mobile/**"
       - "Tax - OS/supabase/functions/**"
       - "Tax - OS/supabase/migrations/**"
+      - "Tax - OS/database/migrations/**"
+      - "Tax - OS/database/seeds/**"
       - ".github/workflows/flutter.yml"
 
 permissions:
