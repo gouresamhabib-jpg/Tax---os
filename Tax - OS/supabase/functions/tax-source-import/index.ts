@@ -8,7 +8,7 @@ const cors = {
 };
 const MAX_BYTES = 20 * 1024 * 1024;
 
-async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -71,7 +71,9 @@ function safeSourceUrl(value: string, allowedHosts: string[]): URL | null {
   } catch { return null; }
 }
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function extFor(mime: string): string {
@@ -213,18 +215,19 @@ Deno.serve(async (req: Request) => {
         }
         break;
       }
-      if (!response || !response.ok) {
-        throw new Error("Official source returned HTTP " + (response?.status ?? "unknown"));
+      const finalResponse = response;
+      if (!finalResponse || !finalResponse.ok) {
+        throw new Error("Official source returned HTTP " + (finalResponse?.status ?? "unknown"));
       }
-      const contentLengthHeader = response.headers.get("content-length");
+      const contentLengthHeader = finalResponse.headers.get("content-length");
       const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
       if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
         throw new Error("Document exceeds the 20 MB import limit (Content-Length: " + contentLength + " bytes)");
       }
-      bytes = await readBodyWithLimit(response, MAX_BYTES);
+      bytes = await readBodyWithLimit(finalResponse, MAX_BYTES);
       if (bytes.length > 0) break;
-      lastEmptyResponse = "HTTP " + response.status +
-        ", content-type=" + (response.headers.get("content-type") ?? "unknown") +
+      lastEmptyResponse = "HTTP " + finalResponse.status +
+        ", content-type=" + (finalResponse.headers.get("content-type") ?? "unknown") +
         ", content-length=" + (contentLengthHeader ?? "not provided");
     }
     if (!bytes.length) {
@@ -233,7 +236,7 @@ Deno.serve(async (req: Request) => {
     const finalUrl = safeSourceUrl(currentUrl.href, allowedHosts);
     if (!finalUrl) throw new Error("The source URL is outside its explicit host allowlist");
 
-    const declaredType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    const declaredType = (response?.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const isPdf = declaredType === "application/pdf" || new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
     const mime = isPdf ? "application/pdf" : declaredType.includes("html") ? "text/html" : "";
     if (!mime) throw new Error("Unsupported content type: " + (declaredType || "unknown"));
