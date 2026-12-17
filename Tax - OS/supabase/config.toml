@@ -67,5 +67,14 @@ enabled = false
 [edge_runtime]
 enabled = true
 
+# These two endpoints authenticate internal service-to-service calls with
+# the project Secret Key in the apikey header. The handlers validate that key.
+# Keep tax-source-import JWT-protected because it is invoked by signed-in users.
+[functions.tax-legal-agent-worker]
+verify_jwt = false
+
+[functions.tax-source-discovery]
+verify_jwt = false
+
 [analytics]
 enabled = false
