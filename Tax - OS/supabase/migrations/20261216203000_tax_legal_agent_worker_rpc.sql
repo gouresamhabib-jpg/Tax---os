@@ -86,6 +86,8 @@ end;
 $$;
 
 drop trigger if exists tax_agent_jobs_audit_events on taxos_prototype.tax_agent_jobs;
+revoke all on function private.record_tax_agent_job_event() from public, anon, authenticated, service_role;
+
 create trigger tax_agent_jobs_audit_events
 after insert or update of status on taxos_prototype.tax_agent_jobs
 for each row execute function private.record_tax_agent_job_event();
