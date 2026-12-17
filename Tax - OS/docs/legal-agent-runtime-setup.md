@@ -1,5 +1,21 @@
 # TaxOS Legal Agent Runtime Setup
 
+> **Deployment hold — Primary migration history is not yet reconciled.**
+>
+> The current Primary project records only these baseline versions:
+>
+> - `20261216224724 taxos_prototype_schema_baseline`
+> - `20261216225408 taxos_security_functions_baseline`
+> - `20261216225414 taxos_security_triggers_baseline`
+> - `20261216225423 taxos_row_level_security_baseline`
+> - `20261216225452 taxos_authenticated_access_grants`
+>
+> The repository still contains older migrations (from `20260717100000` through `20261216210000`), and the five Primary baseline migration files are not present in the repository. **Do not run `supabase db push`, `migration repair`, or deploy the Legal Agent migrations to Primary until a complete schema baseline has been captured in Git and every older migration has been reconciled against it.**
+>
+> `migration repair` changes only the migration-history table; it does not execute or validate the SQL. Marking old migrations as applied without verifying their effects would make fresh environments non-reproducible. The current Primary schema already contains the Legal Agent foundation, but the PR #27 worker/import/audit deltas are not all present yet.
+>
+> This runbook describes the runtime prerequisites only. It is not authorization to change the Primary database.
+
 This runbook is for the **Primary** Supabase project. It does not deploy anything by itself.
 
 ## 1. Enable the required database extensions
