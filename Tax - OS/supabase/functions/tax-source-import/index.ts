@@ -22,23 +22,29 @@ function cleanHtml(input: string): string {
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n")
     .trim();
 }
-function normalizeOfficialHost(hostname: string): string {
-  // Treat the apex host and its www alias as the same registered government site.
-  return hostname.toLowerCase().replace(/^www\./, "");
+function normalizeHost(hostname: string): string {
+  return hostname.trim().toLowerCase().replace(/\.$/, "");
 }
-function safeSourceUrl(value: string, allowedHost: string): URL | null {
+function isSafeConfiguredHost(host: string): boolean {
+  const h = normalizeHost(host);
+  if (!h || h.includes(":") || h === "localhost" || h.endsWith(".localhost") ||
+      h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".test")) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return false;
+  return /^[a-z0-9.-]+$/.test(h) && h.includes(".") &&
+    !h.startsWith(".") && !h.endsWith(".") && !h.includes("..");
+}
+function safeSourceUrl(value: string, allowedHosts: string[]): URL | null {
   try {
     const u = new URL(value);
-    const normalizedAllowedHost = normalizeOfficialHost(allowedHost);
-    const normalizedCandidateHost = normalizeOfficialHost(u.hostname);
-    if (
-      u.protocol !== "https:" ||
-      normalizedCandidateHost !== normalizedAllowedHost ||
-      !normalizedCandidateHost.endsWith(".gov.eg")
-    ) return null;
-    if (u.username || u.password) return null;
+    const allowed = new Set(allowedHosts.map(normalizeHost).filter(isSafeConfiguredHost));
+    if (u.protocol !== "https:" || !allowed.has(normalizeHost(u.hostname))) return null;
+    if (u.username || u.password || (u.port && u.port !== "443")) return null;
     return u;
   } catch { return null; }
+}
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function extFor(mime: string): string {
   return mime === "application/pdf" ? "pdf" : "html";
@@ -80,11 +86,11 @@ Deno.serve(async (req: Request) => {
     if (candidate.status !== "pending") return new Response(JSON.stringify({ error: "Only pending candidates can be imported" }), { status: 409, headers });
 
     const { data: source, error: sourceError } = await admin.from("tax_import_sources")
-      .select("base_url,is_active").eq("firm_id", firm_id).eq("id", candidate.source_id).single();
+      .select("base_url,is_active,source_name,source_category,trust_level,allowed_hosts").eq("firm_id", firm_id).eq("id", candidate.source_id).single();
     if (sourceError || !source || !source.is_active) return new Response(JSON.stringify({ error: "Registered source is unavailable" }), { status: 400, headers });
-    const allowedHost = new URL(source.base_url).hostname;
-    const sourceUrl = safeSourceUrl(candidate.source_url, allowedHost);
-    if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the registered source host" }), { status: 400, headers });
+    const allowedHosts = Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
+    const sourceUrl = safeSourceUrl(candidate.source_url, allowedHosts);
+    if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the source's explicit HTTPS host allowlist" }), { status: 400, headers });
 
     let currentUrl = sourceUrl;
     let response: Response | null = null;
@@ -110,8 +116,8 @@ Deno.serve(async (req: Request) => {
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
           if (!location || hop === 4) throw new Error("Invalid or excessive redirect from official source");
-          const nextUrl = safeSourceUrl(new URL(location, currentUrl).href, allowedHost);
-          if (!nextUrl) throw new Error("The source redirected outside the approved official domain");
+          const nextUrl = safeSourceUrl(new URL(location, currentUrl).href, allowedHosts);
+          if (!nextUrl) throw new Error("The source redirected outside its explicit host allowlist");
           currentUrl = nextUrl;
           continue;
         }
@@ -137,14 +143,15 @@ Deno.serve(async (req: Request) => {
     if (!bytes.length) {
       throw new Error("The official source returned an empty file after retry (" + lastEmptyResponse + "). Please retry later or review the source URL.");
     }
-    const finalUrl = safeSourceUrl(currentUrl.href, allowedHost);
-    if (!finalUrl) throw new Error("The source URL is outside the approved official domain");
+    const finalUrl = safeSourceUrl(currentUrl.href, allowedHosts);
+    if (!finalUrl) throw new Error("The source URL is outside its explicit host allowlist");
 
     const declaredType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const isPdf = declaredType === "application/pdf" || new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
     const mime = isPdf ? "application/pdf" : declaredType.includes("html") ? "text/html" : "";
     if (!mime) throw new Error("Unsupported content type: " + (declaredType || "unknown"));
     const extension = extFor(mime);
+    const contentSha256 = await sha256(bytes);
     const documentId = crypto.randomUUID();
     const storagePath = firm_id + "/" + documentId + "/original." + extension;
 
@@ -171,7 +178,7 @@ Deno.serve(async (req: Request) => {
       firm_id,
       document_type: candidate.detected_document_type,
       title: candidate.title,
-      issuing_authority: "مصلحة الضرائب المصرية",
+      issuing_authority: source.source_name,
       source_url: finalUrl.href,
       storage_path: storagePath,
       extracted_text: extractedText,
@@ -204,6 +211,7 @@ Deno.serve(async (req: Request) => {
 
     const { error: updateError } = await admin.from("tax_import_candidates").update({
       status: "imported", imported_document_id: documentId,
+      content_sha256: contentSha256, canonical_url: finalUrl.href,
       reviewed_by_membership_id: membership.id, reviewed_at: new Date().toISOString(),
     }).eq("firm_id", firm_id).eq("id", candidate_id).eq("status", "pending");
     if (updateError) throw updateError;

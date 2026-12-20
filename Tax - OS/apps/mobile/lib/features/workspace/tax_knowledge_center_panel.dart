@@ -444,6 +444,185 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     } catch (e) { _message(e.toString(), error: true); }
   }
 
+  Future<void> _manageImportSources() async {
+    Future<List<Map<String, dynamic>>> loadSources() async => List<Map<String, dynamic>>.from(
+      await _db.from('tax_import_sources')
+          .select('id,source_name,base_url,source_category,trust_level,allowed_hosts,is_active,last_scanned_at,last_scan_status')
+          .eq('firm_id', widget.firmId)
+          .order('source_name'),
+    );
+    var sources = await loadSources();
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, refresh) => AlertDialog(
+        title: Text(tr('مصادر الاستيراد والمراقبة','Import sources & monitoring')),
+        content: SizedBox(width: 720, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min, children: [
+            Align(alignment: AlignmentDirectional.centerEnd, child: FilledButton.icon(
+              onPressed: () async {
+                final created = await _addImportSource();
+                if (created) refresh(() {});
+                sources = await loadSources();
+                refresh(() {});
+              },
+              icon: const Icon(Icons.add_link),
+              label: Text(tr('إضافة مصدر جديد','Add source')),
+            )),
+            const SizedBox(height: 10),
+            if (sources.isEmpty) Text(tr('لا توجد مصادر مسجلة.','No registered sources.')),
+            for (final source in sources) Card(
+              child: ListTile(
+                isThreeLine: true,
+                title: Text(source['source_name']?.toString() ?? ''),
+                subtitle: Text([
+                  source['base_url']?.toString() ?? '',
+                  '${source['source_category']} • ${source['trust_level']}',
+                  '${tr('آخر فحص','Last scan')}: ${source['last_scanned_at'] ?? tr('لم يتم','Never')} • ${source['last_scan_status'] ?? '—'}',
+                ].join('\n')),
+                trailing: Wrap(children: [
+                  IconButton(
+                    tooltip: tr('فحص المصدر الآن','Scan source now'),
+                    onPressed: source['is_active'] != true ? null : () async {
+                      try {
+                        final response = await Supabase.instance.client.functions.invoke(
+                          'tax-source-discovery',
+                          body: {'firm_id': widget.firmId, 'source_id': source['id']},
+                        );
+                        if (response.status < 200 || response.status >= 300) {
+                          throw Exception(response.data?.toString() ?? 'Source scan failed');
+                        }
+                        final result = response.data;
+                        _message(tr(
+                          'اكتمل الفحص: ${result['discovered'] ?? 0} مرشح جديد و${result['duplicates'] ?? 0} مكرر.',
+                          'Scan complete: ${result['discovered'] ?? 0} discovered, ${result['duplicates'] ?? 0} duplicates.',
+                        ));
+                        sources = await loadSources();
+                        refresh(() {});
+                      } catch (e) { _message(e.toString(), error: true); }
+                    },
+                    icon: const Icon(Icons.radar),
+                  ),
+                  IconButton(
+                    tooltip: source['is_active'] == true ? tr('إيقاف المصدر','Disable source') : tr('تفعيل المصدر','Enable source'),
+                    onPressed: () async {
+                      try {
+                        await _db.from('tax_import_sources').update({
+                          'is_active': source['is_active'] != true,
+                          'updated_at': DateTime.now().toUtc().toIso8601String(),
+                        }).eq('firm_id', widget.firmId).eq('id', source['id']);
+                        sources = await loadSources();
+                        refresh(() {});
+                      } catch (e) { _message(e.toString(), error: true); }
+                    },
+                    icon: Icon(source['is_active'] == true ? Icons.pause_circle_outline : Icons.play_circle_outline),
+                  ),
+                ]),
+              ),
+            ),
+          ],
+        ))),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق','Close')))],
+      ),
+    ));
+  }
+
+  Future<bool> _addImportSource() async {
+    final name = TextEditingController();
+    final baseUrl = TextEditingController();
+    final hosts = TextEditingController();
+    final interval = TextEditingController(text: '360');
+    String category = 'official';
+    String trust = 'unverified';
+    try {
+      final draft = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(tr('إضافة مصدر قانوني جديد','Add legal source')),
+          content: SizedBox(width: 560, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: name, decoration: InputDecoration(labelText: tr('اسم المصدر *','Source name *'))),
+            const SizedBox(height: 8),
+            TextField(controller: baseUrl, decoration: InputDecoration(labelText: tr('رابط الموقع الأساسي HTTPS *','Base HTTPS URL *'), hintText: 'https://example.org/legal')),
+            const SizedBox(height: 8),
+            TextField(controller: hosts, decoration: InputDecoration(
+              labelText: tr('النطاقات المسموح بها','Allowed hostnames'),
+              hintText: 'example.org, www.example.org',
+              helperText: tr('اكتب أسماء النطاقات فقط وافصل بينها بفاصلة. لا تضع روابط كاملة.','Enter hostnames only, comma-separated; do not enter full URLs.'),
+            )),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: category,
+              decoration: InputDecoration(labelText: tr('تصنيف المصدر','Source category')),
+              items: [
+                DropdownMenuItem(value: 'official', child: Text(tr('جهة رسمية','Official authority'))),
+                DropdownMenuItem(value: 'judicial', child: Text(tr('قضائي','Judicial'))),
+                DropdownMenuItem(value: 'professional', child: Text(tr('مهني','Professional'))),
+                DropdownMenuItem(value: 'academic', child: Text(tr('أكاديمي / بحثي','Academic / research'))),
+                DropdownMenuItem(value: 'internal', child: Text(tr('داخلي','Internal'))),
+              ],
+              onChanged: (v) => refresh(() => category = v ?? 'official'),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: trust,
+              decoration: InputDecoration(labelText: tr('مستوى الثقة الأولي','Initial trust level')),
+              items: [
+                DropdownMenuItem(value: 'primary', child: Text(tr('مصدر أولي','Primary source'))),
+                DropdownMenuItem(value: 'official_secondary', child: Text(tr('مصدر رسمي ثانوي','Official secondary'))),
+                DropdownMenuItem(value: 'professional', child: Text(tr('مرجع مهني','Professional reference'))),
+                DropdownMenuItem(value: 'academic', child: Text(tr('بحث أكاديمي','Academic research'))),
+                DropdownMenuItem(value: 'unverified', child: Text(tr('غير متحقق منه','Unverified'))),
+              ],
+              onChanged: (v) => refresh(() => trust = v ?? 'unverified'),
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: interval, keyboardType: TextInputType.number, decoration: InputDecoration(
+              labelText: tr('الفاصل بين عمليات الفحص بالدقائق','Scan interval in minutes'),
+            )),
+            const SizedBox(height: 8),
+            Text(tr(
+              'سيتم فحص الموقع وفق النطاقات التي تحددها فقط. كل مستند جديد سيظل بانتظار المراجعة البشرية.',
+              'Only the configured hostnames will be scanned. Every new document remains subject to human review.',
+            )),
+          ]))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إلغاء','Cancel'))),
+            FilledButton(onPressed: () {
+              final n = name.text.trim();
+              final rawUrl = baseUrl.text.trim();
+              final parsed = Uri.tryParse(rawUrl);
+              if (n.isEmpty || parsed == null || parsed.scheme != 'https' || parsed.host.isEmpty) {
+                _message(tr('أدخل اسمًا ورابط HTTPS صحيحًا.','Enter a name and valid HTTPS URL.'), error: true);
+                return;
+              }
+              final allowed = hosts.text.split(',').map((x) => x.trim().toLowerCase()).where((x) => x.isNotEmpty).toSet();
+              allowed.add(parsed.host.toLowerCase());
+              final minutes = int.tryParse(interval.text.trim()) ?? 360;
+              if (minutes < 15 || minutes > 43200) {
+                _message(tr('الفاصل يجب أن يكون بين 15 و43200 دقيقة.','Interval must be between 15 and 43200 minutes.'), error: true);
+                return;
+              }
+              Navigator.pop(dialogContext, {
+                'source_name': n, 'base_url': rawUrl, 'allowed_hosts': allowed.toList(),
+                'source_category': category, 'trust_level': trust,
+                'source_kind': category, 'scan_interval_minutes': minutes,
+                'discovery_enabled': true, 'monitoring_enabled': true,
+                'is_active': true, 'next_scan_at': DateTime.now().toUtc().toIso8601String(),
+              });
+            }, child: Text(tr('حفظ المصدر','Save source'))),
+          ],
+        ),
+      ));
+      if (draft == null) return false;
+      await _db.from('tax_import_sources').insert({'firm_id': widget.firmId, ...draft});
+      _message(tr('تم تسجيل المصدر. المستندات المكتشفة ستحتاج مراجعة قبل اعتمادها.','Source registered. Discovered documents will require review before approval.'));
+      return true;
+    } catch (e) {
+      _message(e.toString(), error: true);
+      return false;
+    } finally {
+      name.dispose(); baseUrl.dispose(); hosts.dispose(); interval.dispose();
+    }
+  }
+
   String _relationLabel(Object? value) => switch (value) {
     'legal_basis' => tr('أساس قانوني','Legal basis'),
     'interpretation' => tr('تفسير','Interpretation'),
@@ -509,6 +688,12 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             const SizedBox(height: 4),
             Text(tr('القوانين واللوائح والتعليمات والمواد القانونية المرتبطة بكل نوع ضريبة.','Laws, regulations, instructions and linked legal articles by tax type.')),
           ])),
+          if (widget.canManage) OutlinedButton.icon(
+            onPressed: _manageImportSources,
+            icon: const Icon(Icons.radar),
+            label: Text(tr('مصادر الاستيراد','Import sources')),
+          ),
+          const SizedBox(width: 8),
           FilledButton.icon(onPressed: _addDocument, icon: const Icon(Icons.add), label: Text(tr('إضافة مصدر','Add source'))),
         ]),
         const SizedBox(height: 16),
