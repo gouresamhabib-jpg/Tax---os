@@ -318,7 +318,9 @@ Deno.serve(async (req: Request) => {
       // and the top-level research-domain filter include the imported record.
       const persistedDomainIds = [...new Set([
         ...domainIds,
-        ...validDomains.map((domain: { parent_id?: string | null }) => domain.parent_id).filter((id): id is string => !!id),
+        ...(validDomains as Array<{ parent_id?: string | null }>)
+          .map((domain) => domain.parent_id)
+          .filter((id: string | null | undefined): id is string => typeof id === "string" && id.length > 0),
       ])];
       const { error: domainLinkError } = await admin.from("tax_knowledge_document_domains").insert(
         persistedDomainIds.map((domain_id) => ({ firm_id, document_id: documentId, domain_id })),
