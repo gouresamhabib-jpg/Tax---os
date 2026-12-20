@@ -1,0 +1,3 @@
+-- Historical marker for the Primary RLS baseline.
+-- RLS policies are created by the preceding versioned migrations.
+-- This file intentionally performs no DDL.

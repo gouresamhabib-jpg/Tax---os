@@ -1,0 +1,3 @@
+-- Historical marker for the Primary schema baseline.
+-- Fresh databases are built by replaying the versioned migrations before this marker.
+-- This file intentionally performs no DDL.
