@@ -55,6 +55,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   late Future<List<Map<String, dynamic>>> _membersFuture;
   late Future<int> _unreadNotificationsFuture;
   RealtimeChannel? _notificationChannel;
+  RealtimeChannel? _workspaceDataChannel;
+  Timer? _workspaceRefreshDebounce;
 
   bool get _isArabic => widget.locale == 'ar';
   bool get _canManage => const {'owner', 'admin', 'manager'}.contains(widget.role);
@@ -65,6 +67,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     super.initState();
     _refresh();
     _subscribeToNotifications();
+    _subscribeToWorkspaceData();
   }
 
   void _subscribeToNotifications() {
@@ -92,11 +95,51 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
         .subscribe();
   }
 
+
+  void _subscribeToWorkspaceData() {
+    final channel = Supabase.instance.client.channel(
+      'taxos-workspace-data-${widget.firmId}',
+    );
+
+    for (final table in const [
+      'clients',
+      'client_assignments',
+      'client_identifiers',
+      'work_items',
+      'firm_memberships',
+    ]) {
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: AppEnvironment.supabaseSchema,
+        table: table,
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'firm_id',
+          value: widget.firmId,
+        ),
+        callback: (_) => _scheduleWorkspaceRefresh(),
+      );
+    }
+
+    _workspaceDataChannel = channel.subscribe();
+  }
+
+  void _scheduleWorkspaceRefresh() {
+    if (!mounted) return;
+    _workspaceRefreshDebounce?.cancel();
+    _workspaceRefreshDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _refresh();
+    });
+  }
+
   @override
   void dispose() {
-    final channel = _notificationChannel;
-    if (channel != null) {
-      unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
+    _workspaceRefreshDebounce?.cancel();
+    final channels = [_notificationChannel, _workspaceDataChannel];
+    for (final channel in channels) {
+      if (channel != null) {
+        unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
+      }
     }
     super.dispose();
   }
