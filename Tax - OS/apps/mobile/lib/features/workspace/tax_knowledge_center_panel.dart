@@ -127,8 +127,8 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       final linked = _links.where((x) => x['document_id'] == doc['id']).map((x) => x['tax_type_id']).toSet();
       final typeMatches = _selectedTypeId == null || linked.contains(_selectedTypeId);
       final categoryMatches = _category == 'all' || doc['document_type'] == _category;
-      final selectedDomain = _domains.where((d) => d['id'] == _selectedDomainId).firstOrNull;
-      final domainIds = selectedDomain == null ? <String>{} : <String>{
+      final selectedDomainRows = _domains.where((d) => d['id'] == _selectedDomainId).toList();
+      final domainIds = selectedDomainRows.isEmpty ? <String>{} : <String>{
         _selectedDomainId!,
         ..._domains.where((d) => d['parent_id'] == _selectedDomainId).map((d) => d['id'].toString()),
       };
