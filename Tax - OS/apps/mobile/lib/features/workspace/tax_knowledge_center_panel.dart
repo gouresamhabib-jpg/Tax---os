@@ -31,8 +31,11 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   final _search = TextEditingController();
   List<Map<String, dynamic>> _types = [];
+  List<Map<String, dynamic>> _domains = [];
+  List<Map<String, dynamic>> _domainLinks = [];
   List<Map<String, dynamic>> _documents = [];
   List<Map<String, dynamic>> _links = [];
+  String? _selectedDomainId;
   List<Map<String, dynamic>> _articles = [];
   final _memoFacts = TextEditingController();
   final _memoIssue = TextEditingController();
@@ -82,10 +85,17 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           .eq('firm_id', widget.firmId)
           .eq('is_active', true)
           .order('sort_order');
+      final domains = await _db.from('tax_knowledge_domains')
+          .select('id, parent_id, code, name_ar, name_en, sort_order')
+          .eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order');
       final documents = await _db.from('tax_knowledge_documents')
           .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, storage_path, summary, verification_status, created_at')
           .eq('firm_id', widget.firmId)
           .order('document_year', ascending: false);
+      final domainLinks = documents.isEmpty
+          ? <Map<String, dynamic>>[]
+          : List<Map<String, dynamic>>.from(await _db.from('tax_knowledge_document_domains')
+              .select('document_id, domain_id').eq('firm_id', widget.firmId));
       final articles = await _db.from('tax_knowledge_articles')
           .select('id, document_id, article_number, article_title, article_text, effective_from, effective_to, version_label')
           .eq('firm_id', widget.firmId)
@@ -98,6 +108,8 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       if (!mounted) return;
       setState(() {
         _types = List<Map<String, dynamic>>.from(types);
+        _domains = List<Map<String, dynamic>>.from(domains);
+        _domainLinks = domainLinks;
         _documents = List<Map<String, dynamic>>.from(documents);
         _links = links;
         _articles = List<Map<String, dynamic>>.from(articles);
@@ -115,6 +127,13 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       final linked = _links.where((x) => x['document_id'] == doc['id']).map((x) => x['tax_type_id']).toSet();
       final typeMatches = _selectedTypeId == null || linked.contains(_selectedTypeId);
       final categoryMatches = _category == 'all' || doc['document_type'] == _category;
+      final selectedDomain = _domains.where((d) => d['id'] == _selectedDomainId).firstOrNull;
+      final domainIds = selectedDomain == null ? <String>{} : <String>{
+        _selectedDomainId!,
+        ..._domains.where((d) => d['parent_id'] == _selectedDomainId).map((d) => d['id'].toString()),
+      };
+      final docDomainIds = _domainLinks.where((x) => x['document_id'] == doc['id']).map((x) => x['domain_id'].toString()).toSet();
+      final domainMatches = _selectedDomainId == null || docDomainIds.intersection(domainIds).isNotEmpty;
       final linkedArticles = _articles.where((a) => a['document_id'] == doc['id']);
       final articleText = linkedArticles.map((a) => [a['article_number'], a['article_title'], a['article_text'], a['version_label']].whereType<Object>().join(' ')).join(' ');
       final haystack = [doc['title'], doc['document_number'], doc['document_year'], doc['issuing_authority'], doc['summary'], articleText]
@@ -122,7 +141,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       final toolMatches = _activeTool != 'instructions' || const {'executive_instruction','circular','periodical_book','official_guidance'}.contains(doc['document_type']);
       final lawMatches = _activeTool != 'laws' || const {'law','executive_regulation','ministerial_decree'}.contains(doc['document_type']);
       final articleMatches = _activeTool != 'articles' || linkedArticles.isNotEmpty;
-      return typeMatches && categoryMatches && toolMatches && lawMatches && articleMatches && (q.isEmpty || haystack.contains(q));
+      return typeMatches && domainMatches && categoryMatches && toolMatches && lawMatches && articleMatches && (q.isEmpty || haystack.contains(q));
     }).toList();
   }
 
@@ -696,6 +715,35 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           const SizedBox(width: 8),
           FilledButton.icon(onPressed: _addDocument, icon: const Icon(Icons.add), label: Text(tr('إضافة مصدر','Add source'))),
         ]),
+        const SizedBox(height: 16),
+        Text(tr('مجالات البحث الرئيسية','Main research domains'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          SizedBox(width: 250, child: Card(
+            color: _selectedDomainId == null ? Theme.of(context).colorScheme.secondaryContainer : null,
+            child: InkWell(onTap: () => setState(() => _selectedDomainId = null), child: Padding(
+              padding: const EdgeInsets.all(14), child: Row(children: [
+                const Icon(Icons.grid_view), const SizedBox(width: 8),
+                Expanded(child: Text(tr('كل المجالات','All domains'), style: const TextStyle(fontWeight: FontWeight.w700))),
+                if (_selectedDomainId == null) const Icon(Icons.check_circle, size: 18),
+              ]))))),
+          for (final domain in _domains.where((d) => d['parent_id'] == null))
+            SizedBox(width: 250, child: Card(
+              color: _selectedDomainId == domain['id'] ? Theme.of(context).colorScheme.secondaryContainer : null,
+              child: InkWell(onTap: () => setState(() => _selectedDomainId = domain['id'] as String), child: Padding(
+                padding: const EdgeInsets.all(14), child: Row(children: [
+                  const Icon(Icons.folder_outlined), const SizedBox(width: 8),
+                  Expanded(child: Text(ar ? domain['name_ar'] as String : domain['name_en'] as String, style: const TextStyle(fontWeight: FontWeight.w700))),
+                  if (_selectedDomainId == domain['id']) const Icon(Icons.check_circle, size: 18),
+                ]))))),
+        ]),
+        if (_selectedDomainId != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final child in _domains.where((d) => d['parent_id'] == _selectedDomainId))
+              ChoiceChip(label: Text(ar ? child['name_ar'] as String : child['name_en'] as String),
+                selected: _selectedDomainId == child['id'],
+                onSelected: (_) => setState(() => _selectedDomainId = child['id'] as String)),
+          ])),
         const SizedBox(height: 16),
         Text(tr('اختر نوع الضريبة','Select a tax type'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
