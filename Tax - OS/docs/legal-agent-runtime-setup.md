@@ -44,6 +44,19 @@ The **Supabase migration replay** workflow runs automatically for pull requests 
 
 The GitHub workflow `Flutter quality checks` now runs `deno check` on the worker, discovery, import, and document-extraction functions for pull requests and pushes to `main`. A successful Flutter build alone does not validate these Deno functions.
 
+## 6. Current Primary data snapshot (20 December 2026)
+
+The current Legal Knowledge Center contains:
+
+- 42 knowledge documents; 41 have extracted text and 1 scanned PDF requires OCR.
+- 0 verified documents and 0 structured article records.
+- 178 import candidates, 1 historical scan run, and 0 queued agent jobs.
+- 1 active monitored source: the Egyptian Tax Authority homepage (`www.eta.gov.eg`), currently overdue for its next scan.
+
+**Important:** enabling the cron schedule will start discovery against the configured ETA source. Discovery only records candidates for manager review; it does not automatically import them. Verify the source URL/allowlist before activating the schedule. Do not treat unverified documents or parsed article candidates as authoritative research material.
+
+The current extractor handles digital-text PDFs only. OCR, article segmentation/approval, embeddings, and semantic retrieval remain separate follow-on work; do not describe those capabilities as live.
+
 ## 1. Enable the required database extensions
 
 Live preflight on Primary (`taaljzdumkcdjedsvqld`) confirms Vault (`supabase_vault`) is installed, while `pg_cron` and `pg_net` are not installed. Enable `pg_cron` and `pg_net` in Supabase Dashboard → Database → Extensions before applying the scheduling migration. Do not reinstall Vault. The migration does not create or relocate platform-managed extensions; it creates the cron job only when the extension objects are present.
