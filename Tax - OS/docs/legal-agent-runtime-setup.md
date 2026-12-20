@@ -2,7 +2,7 @@
 
 > **Deployment hold — Primary migration history is not yet reconciled.**
 >
-> The current Primary project records these seven migration versions:
+> The current Primary project records these eight migration versions:
 >
 > - `20261216224724 taxos_prototype_schema_baseline`
 > - `20261216225408 taxos_security_functions_baseline`
@@ -11,6 +11,7 @@
 > - `20261216225452 taxos_authenticated_access_grants`
 > - `20261220133453 storage_private_bucket_access_policies`
 > - `20261220150140 expose_taxos_prototype_api_schema`
+> - `20261220152321 grant_team_management_service_role_access`
 >
 > The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27 currently adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`. These three versions are intentionally ordered after the two later migrations already recorded in Primary. The runtime migrations therefore do not sort ahead of the current hosted baseline.
 >
