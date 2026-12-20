@@ -290,7 +290,7 @@ Deno.serve(async (req: Request) => {
     const { data: validTypes, error: typeError } = await admin.from("tax_knowledge_tax_types")
       .select("id").eq("firm_id", firm_id).eq("is_active", true).in("id", taxTypeIds);
     const { data: validDomains, error: domainError } = domainIds.length
-      ? await admin.from("tax_knowledge_domains").select("id").eq("firm_id", firm_id).eq("is_active", true).in("id", domainIds)
+      ? await admin.from("tax_knowledge_domains").select("id,parent_id").eq("firm_id", firm_id).eq("is_active", true).in("id", domainIds)
       : { data: [], error: null };
     if (typeError || !validTypes || validTypes.length !== taxTypeIds.length ||
         domainError || !validDomains || validDomains.length !== domainIds.length) {
@@ -309,8 +309,14 @@ Deno.serve(async (req: Request) => {
     }
 
     if (domainIds.length) {
+      // A child topic is also linked to its parent so both the topic filter
+      // and the top-level research-domain filter include the imported record.
+      const persistedDomainIds = [...new Set([
+        ...domainIds,
+        ...validDomains.map((domain: { parent_id?: string | null }) => domain.parent_id).filter((id): id is string => !!id),
+      ])];
       const { error: domainLinkError } = await admin.from("tax_knowledge_document_domains").insert(
-        domainIds.map((domain_id) => ({ firm_id, document_id: documentId, domain_id })),
+        persistedDomainIds.map((domain_id) => ({ firm_id, document_id: documentId, domain_id })),
       );
       if (domainLinkError) {
         await admin.from("tax_knowledge_documents").delete().eq("firm_id", firm_id).eq("id", documentId);
