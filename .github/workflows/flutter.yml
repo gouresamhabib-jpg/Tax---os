@@ -67,7 +67,7 @@ jobs:
         run: >-
           flutter build web --release
           --dart-define=SUPABASE_URL=https://taaljzdumkcdjedsvqld.supabase.co
-          --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_zGmDszXS9u2SodkCqkhoUw_RFW3TWOR
+          --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           --dart-define=SUPABASE_SCHEMA=taxos_prototype
 
       - name: Upload web preview artifact
