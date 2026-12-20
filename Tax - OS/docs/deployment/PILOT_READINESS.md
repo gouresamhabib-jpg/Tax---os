@@ -6,7 +6,7 @@
 ## Current verified baseline (2026-12-20)
 
 - GitHub default branch: `main`
-- Latest main commit: `0ec88a2b96eaf3603b18ca005f04639d30d004be` (Legal Agent foundation merged in PR #26).
+- Latest main application/deployment commit: `0ec88a2b96eaf3603b18ca005f04639d30d004be` (Legal Agent foundation merged in PR #26).
 - Main workflow run `50642600755` completed successfully: Dart format, analyze, tests, Supabase web configuration, Flutter Web build, artifact upload, and Cloudflare Pages deployment all passed.
 - Supabase project: `taxos-staging` (`taaljzdumkcdjedsvqld`), active/healthy, PostgreSQL 17, `eu-west-1` region.
 - Primary migration history currently records seven versions. Historical migration replay and migration-history reconciliation remain pending; do not run `db push` or `migration repair` until the Legal Agent disposable replay and schema comparison pass.
