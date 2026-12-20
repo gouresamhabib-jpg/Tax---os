@@ -16,7 +16,7 @@
 >
 > **Do not run `supabase db push` or `migration repair` against Primary yet.** First require the disposable GitHub migration-replay workflow to pass. Then compare the complete schema produced by replay with Primary and confirm every pre-baseline migration's effects are present. Only after that verification should the older local migration versions be marked as applied in Primary's migration history; that history repair is a separate production tracking change and has not been performed.
 >
-> `migration repair` changes only the migration-history table; it does not execute or validate SQL. The current Primary schema already contains the Legal Agent foundation, but the PR #27 worker/import/audit deltas are not all present yet.
+> `migration repair` changes only the migration-history table; it does not execute or validate SQL. Live schema checks show that Primary already has the job queue, source-scan tables, worker lease column, claim/enqueue RPCs, and private heartbeat/stale-job recovery functions. It is still missing the candidate import-lease columns and `importing` status, the append-only job-event trigger, the exposed stale-job recovery RPC, and the scheduled cron job.
 >
 > This runbook describes the runtime prerequisites only. It is not authorization to change the Primary database.
 
