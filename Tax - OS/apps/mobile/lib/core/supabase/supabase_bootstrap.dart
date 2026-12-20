@@ -13,6 +13,9 @@ class SupabaseBootstrap {
     await Supabase.initialize(
       url: AppEnvironment.supabaseUrl,
       publishableKey: AppEnvironment.supabasePublishableKey,
+      postgrestOptions: PostgrestClientOptions(
+        schema: AppEnvironment.supabaseSchema,
+      ),
     );
     isInitialized = true;
     return true;
