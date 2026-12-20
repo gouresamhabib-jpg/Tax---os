@@ -3,15 +3,15 @@
 **Status:** Preparation only — not approved for live client data  
 **Target:** One accounting office using the current Flutter Web workspace with Supabase staging
 
-## Current verified baseline (2026-12-05)
+## Current verified baseline (2026-12-20)
 
 - GitHub default branch: `main`
-- Latest main commit: `f590ca352d9222ef0af9fea9c3a7cacc20cb2540`
-- Flutter quality workflow: latest main run completed successfully; it formats, analyzes, tests, builds Flutter Web, and uploads a 7-day preview artifact.
-- Database prototype workflow: latest main run completed successfully.
-- Supabase project: `taxos-staging` (`voisguartuzpcukwrhmn`), active/healthy, PostgreSQL 17, Frankfurt region.
-- Supabase migrations are applied through the current realtime notifications migration.
-- Active Edge Function: `team-management`, JWT verification enabled.
+- Latest main commit: `0ec88a2b96eaf3603b18ca005f04639d30d004be` (Legal Agent foundation merged in PR #26).
+- Main workflow run `50642600755` completed successfully: Dart format, analyze, tests, Supabase web configuration, Flutter Web build, artifact upload, and Cloudflare Pages deployment all passed.
+- Supabase project: `taxos-staging` (`taaljzdumkcdjedsvqld`), active/healthy, PostgreSQL 17, `eu-west-1` region.
+- Primary migration history currently records seven versions. Historical migration replay and migration-history reconciliation remain pending; do not run `db push` or `migration repair` until the Legal Agent disposable replay and schema comparison pass.
+- Active Edge Function on Primary: `team-management`, JWT verification enabled. Legal Agent Edge Functions are not yet deployed.
+- Cloudflare Pages project `taxos-office` is deployed successfully. Current deployment: `https://2c0ea2fe.taxos-office.pages.dev`. A stable custom domain and Cloudflare Access policy have not yet been verified.
 - The current app has email/password sign-in, account creation, password reset, first-office onboarding, clients, assignments, tasks, documents, calendar, dashboard, team management, and in-app notifications.
 
 ## Release gates — all required before live client data
@@ -48,7 +48,7 @@ Recommended pilot hosting: **Cloudflare Pages + Cloudflare Access**.
 - [ ] Deploy only after the Access policy is active; verify the site is blocked from an unauthenticated browser before sharing the URL.
 - [ ] Verify Flutter web deep links, refresh behavior, Arabic RTL, English LTR, and desktop/mobile browser layouts.
 
-**Important:** GitHub Actions currently creates a short-lived `taxos-web-preview` artifact (7-day retention). It does not publish a permanent website. No permanent hosting target is configured yet.
+**Important:** GitHub Actions now publishes the Flutter Web build to the Cloudflare Pages project `taxos-office` from `main`. The current deployment URL is listed above. Do not share it with office users until the Access policy, stable office URL, and Auth redirect settings are verified.
 
 ### 4. Office workflow acceptance test
 
@@ -80,8 +80,9 @@ Use test clients and test identities first.
 2. Supabase Auth leaked-password protection is disabled.
 3. Five RLS policies have an Auth init-plan performance warning. This is a performance optimization item, not evidence of a tenant-isolation failure; review before scale.
 4. Auth email delivery and team invitation delivery have not been verified with real external recipients.
-5. There is no permanent hosting deployment or verified Access policy yet.
+5. Cloudflare Pages deployment is active, but a stable custom domain and verified Cloudflare Access policy are still outstanding.
 6. The GitHub repository's `main` branch currently has no branch protection/ruleset. Enable required checks before treating the repository as a production release process.
+7. Legal Agent runtime changes are in draft PR #27. The worker schedule, import lease, audit trigger, and Legal Agent Edge Functions are not active in Primary.
 
 ## Pilot exit criteria
 
