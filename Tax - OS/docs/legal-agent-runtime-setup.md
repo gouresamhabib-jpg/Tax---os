@@ -12,7 +12,7 @@
 > - `20261220133453 storage_private_bucket_access_policies`
 > - `20261220150140 expose_taxos_prototype_api_schema`
 >
-> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27 currently adds runtime migrations `20261216230000`, `20261216230100`, and `20261216230200`. **These three versions sort before the two later migrations already recorded in Primary.** Resolve this version-order mismatch and validate the complete disposable replay before attempting any hosted migration operation.
+> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27 currently adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`. **These three versions sort before the two later migrations already recorded in Primary.** Resolve this version-order mismatch and validate the complete disposable replay before attempting any hosted migration operation.
 >
 > **Do not run `supabase db push` or `migration repair` against Primary yet.** First require the disposable GitHub migration-replay workflow to pass. Then compare the complete schema produced by replay with Primary and confirm every pre-baseline migration's effects are present. Only after that verification should the older local migration versions be marked as applied in Primary's migration history; that history repair is a separate production tracking change and has not been performed.
 >
@@ -31,7 +31,7 @@ The Storage transfer to Primary has been completed and was verified:
 - Total: 43 objects, 58,254,706 bytes (about 55.6 MiB).
 - The transferred objects were SHA-256 verified against the source copies. Keep the old project's objects untouched until the new project has passed end-to-end download and upload checks.
 
-Migration `20261216230200_tax_legal_sources_storage_reconcile.sql` creates/reconciles the private buckets and policies; it does **not** transfer file bytes. Do not rerun a data transfer merely because this migration exists.
+Migration `20261220162000_tax_legal_sources_storage_reconcile.sql` creates/reconciles the private buckets and policies; it does **not** transfer file bytes. Do not rerun a data transfer merely because this migration exists.
 
 ## Local migration replay
 
