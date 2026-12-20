@@ -2,15 +2,17 @@
 
 > **Deployment hold — Primary migration history is not yet reconciled.**
 >
-> The current Primary project records only these baseline versions:
+> The current Primary project records these seven migration versions:
 >
 > - `20261216224724 taxos_prototype_schema_baseline`
 > - `20261216225408 taxos_security_functions_baseline`
 > - `20261216225414 taxos_security_triggers_baseline`
 > - `20261216225423 taxos_row_level_security_baseline`
 > - `20261216225452 taxos_authenticated_access_grants`
+> - `20261220133453 storage_private_bucket_access_policies`
+> - `20261220150140 expose_taxos_prototype_api_schema`
 >
-> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27's new runtime migrations are versioned after the Primary baseline (`20261216230000` and `20261216230100`).
+> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27 currently adds runtime migrations `20261216230000`, `20261216230100`, and `20261216230200`. **These three versions sort before the two later migrations already recorded in Primary.** Resolve this version-order mismatch and validate the complete disposable replay before attempting any hosted migration operation.
 >
 > **Do not run `supabase db push` or `migration repair` against Primary yet.** First require the disposable GitHub migration-replay workflow to pass. Then compare the complete schema produced by replay with Primary and confirm every pre-baseline migration's effects are present. Only after that verification should the older local migration versions be marked as applied in Primary's migration history; that history repair is a separate production tracking change and has not been performed.
 >
