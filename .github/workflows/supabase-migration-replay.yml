@@ -51,13 +51,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          base_port=$((55000 + (GITHUB_RUN_ID % 500) * 10))
           sed -i \
-            -e 's/port = 54321/port = 55321/' \
-            -e 's/port = 54322/port = 55322/' \
-            -e 's/shadow_port = 54320/shadow_port = 55320/' \
-            -e 's/port = 54329/port = 55329/' \
-            -e 's/port = 54323/port = 55323/' \
-            -e 's/port = 54324/port = 55324/' \
+            -e "s/port = 54321/port = ${base_port}/" \
+            -e "s/port = 54322/port = $((base_port + 1))/" \
+            -e "s/shadow_port = 54320/shadow_port = $((base_port + 2))/" \
+            -e "s/port = 54329/port = $((base_port + 3))/" \
+            -e "s/port = 54323/port = $((base_port + 4))/" \
+            -e "s/port = 54324/port = $((base_port + 5))/" \
             supabase/config.toml
 
       - name: Start disposable local Supabase
