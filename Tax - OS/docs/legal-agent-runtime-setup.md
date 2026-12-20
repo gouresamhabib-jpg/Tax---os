@@ -46,7 +46,7 @@ The GitHub workflow `Flutter quality checks` now runs `deno check` on the worker
 
 ## 1. Enable the required database extensions
 
-Live preflight on Primary (`taaljzdumkcdjedsvqld`) found Vault (`supabase_vault`) is installed, while `pg_cron` and `pg_net` are available but not installed. The updated scheduling migration enables both extensions and creates the cron job once the migration is applied. Do not reinstall Vault. The scheduled invocation safely does nothing until both Vault secrets exist.
+Live preflight on Primary (`taaljzdumkcdjedsvqld`) found Vault (`supabase_vault`) is installed, while `pg_cron` and `pg_net` are available but not installed. Enable `pg_cron` and `pg_net` in Supabase Dashboard → Database → Extensions before applying the scheduling migration. Do not reinstall Vault. The migration does not create or relocate platform-managed extensions; it creates the cron job only when the extension objects are present. The scheduled invocation safely does nothing until both Vault secrets exist.
 
 ## 2. Store the project URL and Secret Key in Vault
 
