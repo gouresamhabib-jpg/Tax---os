@@ -1,5 +1,5 @@
-name: Flutter quality checks
-# Validates Flutter UI and Supabase import workflow changes.
+name: Flutter quality checks and web deployment
+# Builds the Flutter web app and deploys the staging frontend to Cloudflare Pages.
 
 on:
   workflow_dispatch:
@@ -55,11 +55,23 @@ jobs:
       - name: Test
         run: flutter test
 
+      - name: Validate Supabase web configuration
+        shell: bash
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::Add the SUPABASE_PUBLISHABLE_KEY repository variable before building the web app."
+            exit 1
+          fi
+
       - name: Build Supabase-connected Flutter Web
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: >-
           flutter build web --release
-          --dart-define=SUPABASE_URL=https://voisguartuzpcukwrhmn.supabase.co
-          --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_y-yQJzpluDGLrdtaUNW7SA_Dww2QxQh
+          --dart-define=SUPABASE_URL=https://taaljzdumkcdjedsvqld.supabase.co
+          --dart-define=SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY
           --dart-define=SUPABASE_SCHEMA=taxos_prototype
 
       - name: Upload web preview artifact
