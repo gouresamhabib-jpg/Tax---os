@@ -53,7 +53,7 @@ jobs:
       - name: Replay migrations and seed data
         run: supabase db reset
 
-      - name: Report taxos_prototype schema fingerprint
+      - name: Report taxos_prototype and Storage schema fingerprint
         shell: bash
         run: |
           set -euo pipefail
@@ -64,29 +64,56 @@ jobs:
             where table_schema = 'taxos_prototype'
             order by table_name;
 
-            select 'COLUMN_COUNT|' || table_name || '|' || count(*)::text
+            select 'COLUMN|' || table_name || '|' || ordinal_position::text || '|' || column_name || '|' || data_type || '|' || udt_name || '|' || is_nullable || '|' || coalesce(column_default, '')
             from information_schema.columns
             where table_schema = 'taxos_prototype'
-            group by table_name
-            order by table_name;
+            order by table_name, ordinal_position;
 
-            select 'POLICY|' || tablename || '|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',')
+            select 'CONSTRAINT|' || c.relname || '|' || con.conname || '|' || con.contype || '|' || pg_get_constraintdef(con.oid)
+            from pg_constraint con
+            join pg_class c on c.oid = con.conrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'taxos_prototype'
+            order by c.relname, con.conname;
+
+            select 'INDEX|' || tablename || '|' || indexname || '|' || indexdef
+            from pg_indexes
+            where schemaname = 'taxos_prototype'
+            order by tablename, indexname;
+
+            select 'RLS|' || c.relname || '|' || c.relrowsecurity::text || '|' || c.relforcerowsecurity::text
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'taxos_prototype' and c.relkind = 'r'
+            order by c.relname;
+
+            select 'POLICY|' || tablename || '|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',') || '|' || coalesce(qual, '') || '|' || coalesce(with_check, '')
             from pg_policies
             where schemaname = 'taxos_prototype'
             order by tablename, policyname;
 
-            select 'TRIGGER|' || c.relname || '|' || t.tgname
+            select 'TRIGGER|' || c.relname || '|' || t.tgname || '|' || pg_get_triggerdef(t.oid)
             from pg_trigger t
             join pg_class c on c.oid = t.tgrelid
             join pg_namespace n on n.oid = c.relnamespace
             where n.nspname = 'taxos_prototype' and not t.tgisinternal
             order by c.relname, t.tgname;
 
-            select 'FUNCTION|' || p.proname || '|' || pg_get_function_identity_arguments(p.oid)
+            select 'FUNCTION|' || n.nspname || '|' || p.proname || '|' || pg_get_function_identity_arguments(p.oid) || '|' || md5(pg_get_functiondef(p.oid))
             from pg_proc p
             join pg_namespace n on n.oid = p.pronamespace
             where n.nspname in ('taxos_prototype', 'private')
             order by n.nspname, p.proname, pg_get_function_identity_arguments(p.oid);
+
+            select 'STORAGE_BUCKET|' || id || '|' || public::text || '|' || coalesce(file_size_limit::text, '') || '|' || coalesce(allowed_mime_types::text, '')
+            from storage.buckets
+            where id in ('tax-legal-sources', 'taxos-client-documents')
+            order by id;
+
+            select 'STORAGE_POLICY|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',') || '|' || coalesce(qual, '') || '|' || coalesce(with_check, '')
+            from pg_policies
+            where schemaname = 'storage' and tablename = 'objects'
+            order by policyname;
           "
 
       - name: Stop disposable local Supabase
