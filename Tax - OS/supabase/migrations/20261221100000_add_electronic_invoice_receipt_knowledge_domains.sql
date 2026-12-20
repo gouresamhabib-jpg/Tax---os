@@ -43,8 +43,24 @@ insert into taxos_prototype.tax_knowledge_domains(firm_id,parent_id,code,name_ar
 select p.firm_id,p.id,c.code,c.name_ar,c.name_en,c.sort_order from parents p cross join children c
 on conflict (firm_id,code) do update set parent_id=excluded.parent_id,name_ar=excluded.name_ar,name_en=excluded.name_en,sort_order=excluded.sort_order,is_active=true;
 -- Only classify documents whose title/source explicitly identifies the electronic invoice/receipt systems.
+-- Link all clear electronic-invoice/receipt records to the parent domain.
 insert into taxos_prototype.tax_knowledge_document_domains(firm_id,document_id,domain_id)
 select d.firm_id,d.id,dom.id from taxos_prototype.tax_knowledge_documents d
-join taxos_prototype.tax_knowledge_domains dom on dom.firm_id=d.firm_id and dom.code='registration'
+join taxos_prototype.tax_knowledge_domains dom on dom.firm_id=d.firm_id and dom.code='electronic_invoice_receipt'
 where (coalesce(d.title,'')||' '||coalesce(d.source_url,'')||' '||coalesce(d.summary,'')) ~* '(الفاتورة الإلكترونية|الايصال الإلكتروني|الإيصال الإلكتروني|e.invoice|e.receipt|electronic invoice|electronic receipt)'
+on conflict do nothing;
+-- Assign a child topic only when the document text clearly identifies that topic.
+insert into taxos_prototype.tax_knowledge_document_domains(firm_id,document_id,domain_id)
+select d.firm_id,d.id,dom.id from taxos_prototype.tax_knowledge_documents d
+join taxos_prototype.tax_knowledge_domains dom on dom.firm_id=d.firm_id
+where (
+ (dom.code='registration' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(تسجيل|الانضمام|registration|onboarding)') or
+ (dom.code='e_invoice' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(فاتورة إلكترونية|الفاتورة الإلكترونية|e.invoice|electronic invoice)') or
+ (dom.code='e_receipt' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(إيصال إلكتروني|الإيصال الإلكتروني|e.receipt|electronic receipt)') or
+ (dom.code='technical_integration' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(api|تكامل فني|integration)') or
+ (dom.code='coding' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(أكواد|تكويد|codes|classification)') or
+ (dom.code='digital_signature' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(توقيع إلكتروني|ختم إلكتروني|digital signature|e.seal)') or
+ (dom.code='cancellations_notifications' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(إلغاء|إشعار|تعديل|cancellation|notification|amendment)') or
+ (dom.code='official_guides' and (coalesce(d.title,'')||' '||coalesce(d.summary,'')) ~* '(دليل فني|تعليمات|قرار|technical guide|instructions|decision)')
+)
 on conflict do nothing;
