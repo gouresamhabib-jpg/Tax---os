@@ -110,6 +110,11 @@ create trigger tax_agent_jobs_audit_events
 after insert or update of status on taxos_prototype.tax_agent_jobs
 for each row execute function private.record_tax_agent_job_event();
 
+-- The worker updates claimed jobs directly through PostgREST.
+-- It does not need direct INSERT, DELETE, or TRUNCATE access to the queue.
+revoke all on table taxos_prototype.tax_agent_jobs from service_role;
+grant select, update on table taxos_prototype.tax_agent_jobs to service_role;
+
 -- Preserve the audit trail: deleting a job must not cascade-delete its events.
 alter table taxos_prototype.tax_agent_job_events
   drop constraint if exists tax_agent_job_events_firm_id_job_id_fkey;
@@ -118,7 +123,6 @@ alter table taxos_prototype.tax_agent_job_events
   foreign key (firm_id, job_id)
   references taxos_prototype.tax_agent_jobs(firm_id, id)
   on delete restrict;
-revoke delete on taxos_prototype.tax_agent_jobs from service_role;
 
 -- Expose stale-job recovery only through a service-role-gated PostgREST RPC.
 create or replace function taxos_prototype.recover_stale_tax_agent_jobs()
