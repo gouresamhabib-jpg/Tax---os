@@ -1,7 +1,8 @@
 -- Enable the supported Postgres extensions used by the background scheduler.
 -- Both extensions are available in the hosted project; this makes the setup reproducible.
 create extension if not exists pg_net;
-create extension if not exists pg_cron with schema pg_catalog;
+-- Supabase may preinstall pg_cron in a managed schema; do not attempt to relocate it.
+create extension if not exists pg_cron;
 
 grant usage on schema cron to postgres;
 grant all privileges on all tables in schema cron to postgres;
