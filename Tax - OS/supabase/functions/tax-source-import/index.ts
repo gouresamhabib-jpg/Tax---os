@@ -131,6 +131,9 @@ Deno.serve(async (req: Request) => {
     const taxTypeIds: string[] = Array.isArray(requestBody.tax_type_ids)
       ? [...new Set(requestBody.tax_type_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
       : (typeof requestBody.tax_type_id === "string" && requestBody.tax_type_id.length > 0 ? [requestBody.tax_type_id] : []);
+    const domainIds: string[] = Array.isArray(requestBody.domain_ids)
+      ? [...new Set(requestBody.domain_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
+      : [];
     if (!firm_id || !candidate_id || taxTypeIds.length === 0) {
       return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
     }
@@ -286,10 +289,14 @@ Deno.serve(async (req: Request) => {
 
     const { data: validTypes, error: typeError } = await admin.from("tax_knowledge_tax_types")
       .select("id").eq("firm_id", firm_id).eq("is_active", true).in("id", taxTypeIds);
-    if (typeError || !validTypes || validTypes.length !== taxTypeIds.length) {
+    const { data: validDomains, error: domainError } = domainIds.length
+      ? await admin.from("tax_knowledge_domains").select("id").eq("firm_id", firm_id).eq("is_active", true).in("id", domainIds)
+      : { data: [], error: null };
+    if (typeError || !validTypes || validTypes.length !== taxTypeIds.length ||
+        domainError || !validDomains || validDomains.length !== domainIds.length) {
       await admin.from("tax_knowledge_documents").delete().eq("firm_id", firm_id).eq("id", documentId);
       await admin.storage.from("tax-legal-sources").remove([storagePath]);
-      throw new Error("One or more selected tax categories are invalid or inactive");
+      throw new Error("One or more selected tax categories or research domains are invalid or inactive");
     }
 
     const { error: linkError } = await admin.from("tax_knowledge_document_tax_types").insert(
@@ -299,6 +306,17 @@ Deno.serve(async (req: Request) => {
       await admin.from("tax_knowledge_documents").delete().eq("firm_id", firm_id).eq("id", documentId);
       await admin.storage.from("tax-legal-sources").remove([storagePath]);
       throw linkError;
+    }
+
+    if (domainIds.length) {
+      const { error: domainLinkError } = await admin.from("tax_knowledge_document_domains").insert(
+        domainIds.map((domain_id) => ({ firm_id, document_id: documentId, domain_id })),
+      );
+      if (domainLinkError) {
+        await admin.from("tax_knowledge_documents").delete().eq("firm_id", firm_id).eq("id", documentId);
+        await admin.storage.from("tax-legal-sources").remove([storagePath]);
+        throw domainLinkError;
+      }
     }
 
     const { data: completedCandidate, error: updateError } = await admin.from("tax_import_candidates").update({
