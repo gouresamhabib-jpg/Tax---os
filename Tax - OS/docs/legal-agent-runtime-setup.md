@@ -12,7 +12,7 @@
 > - `20261220133453 storage_private_bucket_access_policies`
 > - `20261220150140 expose_taxos_prototype_api_schema`
 >
-> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27 currently adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`. **These three versions sort before the two later migrations already recorded in Primary.** Resolve this version-order mismatch and validate the complete disposable replay before attempting any hosted migration operation.
+> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27 currently adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`. These three versions are intentionally ordered after the two later migrations already recorded in Primary. The runtime migrations therefore do not sort ahead of the current hosted baseline.
 >
 > **Do not run `supabase db push` or `migration repair` against Primary yet.** First require the disposable GitHub migration-replay workflow to pass. Then compare the complete schema produced by replay with Primary and confirm every pre-baseline migration's effects are present. Only after that verification should the older local migration versions be marked as applied in Primary's migration history; that history repair is a separate production tracking change and has not been performed.
 >
@@ -52,7 +52,7 @@ Live preflight on Primary (`taaljzdumkcdjedsvqld`) found:
 
 Enable only the missing extensions, `pg_cron` and `pg_net`, in Supabase Dashboard → Database → Extensions. Do not reinstall Vault. Recheck the extension objects after enabling them.
 
-The scheduling migration intentionally skips creating the cron job if these extensions are not enabled yet.
+The scheduling migration (`20261220161000_schedule_tax_legal_agent_worker.sql`) intentionally skips creating the cron job if these extensions or Vault secrets are not ready yet.
 
 ## 2. Store the project URL and Secret Key in Vault
 
@@ -82,7 +82,7 @@ Deploy these functions from this project:
 
 The checked-in `supabase/config.toml` sets `verify_jwt = false` only for the worker and discovery endpoints. When deploying with the Supabase CLI, deploy from this project directory so those settings are applied. If deploying through the Dashboard, confirm that JWT verification is disabled for these two functions only.
 
-Both handlers independently validate the project Secret Key in the `apikey` header. The import endpoint remains JWT-protected and authorizes the signed-in firm manager.
+The worker and discovery handlers independently validate the project Secret Key in the `apikey` header. They read the current default secret key from the Edge Function runtime's `SUPABASE_SECRET_KEYS` JSON environment variable (with a legacy service-role fallback). Confirm that the deployed runtime exposes the current default secret key under `SUPABASE_SECRET_KEYS.default`; if it does not, configure that function secret through Supabase's secure function-secrets workflow. Do not paste the key into Git or chat. The import endpoint remains JWT-protected and authorizes the signed-in firm manager.
 
 Do not add an `Authorization: Bearer sb_secret_...` header. Secret API keys belong in `apikey` only.
 
