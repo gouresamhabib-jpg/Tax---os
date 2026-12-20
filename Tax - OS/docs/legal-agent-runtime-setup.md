@@ -37,7 +37,7 @@ Migration `20261220162000_tax_legal_sources_storage_reconcile.sql` creates/recon
 
 ## Local migration replay
 
-The `replay-migrations` job in the existing **Flutter quality checks** workflow is manual-only. Run it from GitHub Actions on the feature branch when Docker image registries are available. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary.
+The **Supabase migration replay** workflow now runs automatically for pull requests and pushes to `main` whenever database migrations, seeds, or Supabase configuration change. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary. The older manual replay job in the Flutter workflow remains available for an explicit rerun.
 
 ## Preflight validation
 
