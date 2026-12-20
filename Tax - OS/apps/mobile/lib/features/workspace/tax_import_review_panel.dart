@@ -27,6 +27,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
   List<Map<String, dynamic>> _sources = [];
   List<Map<String, dynamic>> _candidates = [];
   List<Map<String, dynamic>> _types = [];
+  List<Map<String, dynamic>> _domains = [];
   bool _loading = true;
   String? _error;
   String _filter = 'pending';
@@ -49,12 +50,14 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
         _db.from('tax_import_sources').select('id, source_name, base_url, is_active, last_scanned_at, last_scan_status, source_category, trust_level, adapter_type, allowed_hosts, review_required, max_pages_per_scan').eq('firm_id', widget.firmId).order('created_at'),
         _db.from('tax_import_candidates').select('id, source_id, title, source_url, discovered_from_url, detected_document_type, content_type, status, discovered_at, review_notes, imported_document_id').eq('firm_id', widget.firmId).order('discovered_at', ascending: false),
         _db.from('tax_knowledge_tax_types').select('id, name_ar, name_en').eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order'),
+        _db.from('tax_knowledge_domains').select('id, parent_id, name_ar, name_en, sort_order').eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order'),
       ]);
       if (!mounted) return;
       setState(() {
         _sources = List<Map<String, dynamic>>.from(results[0]);
         _candidates = List<Map<String, dynamic>>.from(results[1]);
         _types = List<Map<String, dynamic>>.from(results[2]);
+        _domains = List<Map<String, dynamic>>.from(results[3]);
         _loading = false;
       });
     } catch (e) {
@@ -316,7 +319,8 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     }
 
     final selectedTypes = <String>{};
-    final acceptedTypes = await showDialog<Set<String>>(context: context, builder: (context) => StatefulBuilder(
+    final selectedDomains = <String>{};
+    final acceptedSelection = await showDialog<Map<String, Set<String>>>(context: context, builder: (context) => StatefulBuilder(
       builder: (context, refresh) => AlertDialog(
         title: Text(tr('مراجعة واعتماد المصدر','Review and approve source')),
         content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(
@@ -347,6 +351,38 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
                 }),
               );
             }),
+            const SizedBox(height: 12),
+            Text(tr('مجال البحث (اختياري)','Research domain (optional)'), style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 4),
+            ..._domains.where((domain) => domain['parent_id'] == null).map((parent) {
+              final parentId = parent['id'] as String;
+              final parentName = ar ? parent['name_ar'] as String : parent['name_en'] as String;
+              final children = _domains.where((d) => d['parent_id'] == parentId);
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero, dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: selectedDomains.contains(parentId),
+                  title: Text(parentName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  onChanged: (checked) => refresh(() {
+                    if (checked == true) selectedDomains.add(parentId); else selectedDomains.remove(parentId);
+                  }),
+                ),
+                Padding(padding: const EdgeInsetsDirectional.only(start: 24), child: Wrap(
+                  spacing: 8, runSpacing: 4,
+                  children: children.map((child) {
+                    final id = child['id'] as String;
+                    return FilterChip(
+                      label: Text(ar ? child['name_ar'] as String : child['name_en'] as String),
+                      selected: selectedDomains.contains(id),
+                      onSelected: (checked) => refresh(() {
+                        if (checked) selectedDomains.add(id); else selectedDomains.remove(id);
+                      }),
+                    );
+                  }).toList(),
+                )),
+              ]);
+            }),
             const SizedBox(height: 8),
             Text(tr('سيُضاف سجل المصدر إلى المكتبة بحالة «غير موثق» إلى أن تتم مراجعة نص المستند وتاريخ سريانه.','The source record will be added as “unverified” until its text and effective date are reviewed.'), style: Theme.of(context).textTheme.bodySmall),
           ],
@@ -354,13 +390,19 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء','Cancel'))),
           FilledButton(
-            onPressed: selectedTypes.isEmpty ? null : () => Navigator.pop(context, Set<String>.from(selectedTypes)),
+            onPressed: selectedTypes.isEmpty ? null : () => Navigator.pop(context, {
+              'tax_type_ids': Set<String>.from(selectedTypes),
+              'domain_ids': Set<String>.from(selectedDomains),
+            }),
             child: Text(tr('اعتماد وإضافة','Approve & add')),
           ),
         ],
       ),
     ));
-    if (acceptedTypes == null || acceptedTypes.isEmpty) return;
+    if (acceptedSelection == null) return;
+    final acceptedTypes = acceptedSelection['tax_type_ids'] ?? <String>{};
+    final acceptedDomains = acceptedSelection['domain_ids'] ?? <String>{};
+    if (acceptedTypes.isEmpty) return;
 
     try {
       final response = await Supabase.instance.client.functions.invoke(
@@ -369,6 +411,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
           'firm_id': widget.firmId,
           'candidate_id': candidate['id'],
           'tax_type_ids': acceptedTypes.toList(),
+          'domain_ids': acceptedDomains.toList(),
         },
       );
       if (response.status < 200 || response.status >= 300) {
