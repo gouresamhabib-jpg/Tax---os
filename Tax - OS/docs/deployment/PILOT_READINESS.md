@@ -6,10 +6,10 @@
 ## Current verified baseline (2026-12-20)
 
 - GitHub default branch: `main`
-- Latest main application/deployment commit: `0ec88a2b96eaf3603b18ca005f04639d30d004be` (Legal Agent foundation merged in PR #26).
+- Latest main application/deployment commit before the current runtime work: `0ec88a2b96eaf3603b18ca005f04639d30d004be` (Legal Agent foundation merged in PR #26). PR #29 (team-management service-role grants) and PR #30 (disposable migration replay CI) are also merged.
 - Main workflow run `50642600755` completed successfully: Dart format, analyze, tests, Supabase web configuration, Flutter Web build, artifact upload, and Cloudflare Pages deployment all passed.
 - Supabase project: `taxos-staging` (`taaljzdumkcdjedsvqld`), active/healthy, PostgreSQL 17, `eu-west-1` region.
-- Primary migration history currently records seven versions. Historical migration replay and migration-history reconciliation remain pending; do not run `db push` or `migration repair` until the Legal Agent disposable replay and schema comparison pass.
+- Primary migration history currently records eight versions, including `20261220152321` for team-management service-role grants. The new disposable replay workflow failed at `20261128120000_private_rls_helpers.sql`: the repository's historical migrations do not create the existing `taxos_prototype` schema, and the five baseline marker files are no-op markers. A real schema baseline and successful clean replay are required before any further production migration or migration-history repair.
 - Active Edge Function on Primary: `team-management`, JWT verification enabled. Legal Agent Edge Functions are not yet deployed.
 - Cloudflare Pages project `taxos-office` is deployed successfully. Current deployment: `https://2c0ea2fe.taxos-office.pages.dev`. A stable custom domain and Cloudflare Access policy have not yet been verified.
 - The current app has email/password sign-in, account creation, password reset, first-office onboarding, clients, assignments, tasks, documents, calendar, dashboard, team management, and in-app notifications.
@@ -82,7 +82,7 @@ Use test clients and test identities first.
 4. Auth email delivery and team invitation delivery have not been verified with real external recipients.
 5. Cloudflare Pages deployment is active, but a stable custom domain and verified Cloudflare Access policy are still outstanding.
 6. The GitHub repository's `main` branch currently has no branch protection/ruleset. Enable required checks before treating the repository as a production release process.
-7. Legal Agent runtime changes are in draft PR #27. The worker schedule, import lease, audit trigger, and Legal Agent Edge Functions are not active in Primary.
+7. Legal Agent runtime changes are in draft PR #27. The worker schedule, import lease, audit trigger, and Legal Agent Edge Functions are not active in Primary. The two Vault secrets needed by the worker are absent; `pg_cron` and `pg_net` are available but not installed. PR #27's Deno checks and Flutter quality/build checks pass, but its database replay is blocked by the missing `taxos_prototype` schema baseline.
 
 ## Pilot exit criteria
 
