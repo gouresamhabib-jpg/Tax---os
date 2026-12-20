@@ -20,15 +20,16 @@
 
 This runbook is for the **Primary** Supabase project. It does not deploy anything by itself.
 
-## Storage data transfer still required
+## Storage transfer status
 
-The read-only comparison between the old project and Primary found:
+The Storage transfer to Primary has been completed and was verified:
 
-- Old project: 42 objects in `tax-legal-sources` and 1 object in `taxos-client-documents` (about 55.6 MiB total).
-- Primary: zero Storage objects.
-- The corresponding 42 knowledge-document records and 1 client-document record already exist in Primary and their `storage_path` values match the old objects.
+- Primary contains 42 objects in the private `tax-legal-sources` bucket (56,987,531 bytes).
+- Primary contains 1 object in the private `taxos-client-documents` bucket (1,267,175 bytes).
+- Total: 43 objects, 58,254,706 bytes (about 55.6 MiB).
+- The transferred objects were SHA-256 verified against the source copies. Keep the old project's objects untouched until the new project has passed end-to-end download and upload checks.
 
-Migration `20261216230200_tax_legal_sources_storage_reconcile.sql` creates both private buckets and their object policies, but it does **not** copy file bytes. Before enabling document download/import workflows, transfer the 43 objects from the old project to Primary while preserving each bucket ID, object path, and content type. Keep the old objects untouched until the new copies are verified. This transfer has not been performed.
+Migration `20261216230200_tax_legal_sources_storage_reconcile.sql` creates/reconciles the private buckets and policies; it does **not** transfer file bytes. Do not rerun a data transfer merely because this migration exists.
 
 ## Local migration replay
 
@@ -40,17 +41,20 @@ The GitHub workflow `Supabase Edge Function checks` runs `deno check` on the wor
 
 ## 1. Enable the required database extensions
 
-In Supabase Dashboard → Database → Extensions, enable:
+Live preflight on Primary (`taaljzdumkcdjedsvqld`) found:
 
-- pg_cron
-- pg_net
-- Vault (supabase_vault)
+- Vault (`supabase_vault`) is installed.
+- `pg_cron` is not installed.
+- `pg_net` is not installed.
+- `cron.job` and `net.http_request_queue` are not present.
+
+Enable only the missing extensions, `pg_cron` and `pg_net`, in Supabase Dashboard → Database → Extensions. Do not reinstall Vault. Recheck the extension objects after enabling them.
 
 The scheduling migration intentionally skips creating the cron job if these extensions are not enabled yet.
 
 ## 2. Store the project URL and Secret Key in Vault
 
-Run this in the SQL Editor for the target project. Do not commit the actual Secret Key to Git or paste it into chat.
+Live preflight found neither `taxos_supabase_url` nor `taxos_supabase_secret_key` in Primary's Vault. Create these two secrets after the missing extensions are enabled. Run this in the SQL Editor for the target project. Do not commit the actual Secret Key to Git or paste it into chat.
 
 ```sql
 select vault.create_secret(
