@@ -6,7 +6,7 @@
 ## Current verified baseline (2026-12-20)
 
 - GitHub default branch: `main`
-- Current main commit at this readiness update: `b87550da31e945f7d543fb08af475019fed20082`.
+- PR #27 (Legal Agent runtime) merged as commit `71347371bbdc72897a67c25c20b945cfabf05aa4`.
 - PR #27 (Legal Agent runtime) is merged. The runtime migrations are applied to Primary with versions `20261220162315`, `20261220162318`, `20261220162321`, and `20261220162323`.
 - Latest main migration replay run `50649911674` completed successfully. Latest main Flutter quality/build/deployment run `50649911684` completed successfully: Dart format, analyze, tests, Supabase web configuration, Flutter Web build, artifact upload, and Cloudflare Pages deployment all passed.
 - Supabase project: `taxos-staging` (`taaljzdumkcdjedsvqld`), active/healthy, PostgreSQL 17, `eu-west-1` region.
