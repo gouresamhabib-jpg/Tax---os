@@ -1,0 +1,58 @@
+name: Supabase migration replay
+
+on:
+  pull_request:
+    paths:
+      - "Tax - OS/supabase/migrations/**"
+      - "Tax - OS/database/migrations/**"
+      - "Tax - OS/database/seeds/**"
+      - "Tax - OS/supabase/config.toml"
+      - ".github/workflows/supabase-migration-replay.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "Tax - OS/supabase/migrations/**"
+      - "Tax - OS/database/migrations/**"
+      - "Tax - OS/database/seeds/**"
+      - "Tax - OS/supabase/config.toml"
+      - ".github/workflows/supabase-migration-replay.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: taxos-supabase-replay-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay-disposable-database:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: "Tax - OS"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+
+      - name: Sync application migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          compgen -G "database/migrations/*.sql" >/dev/null
+          cp database/migrations/*.sql supabase/migrations/
+
+      - name: Start disposable local Supabase
+        run: supabase start
+
+      - name: Replay migrations and seed data
+        run: supabase db reset
+
+      - name: Stop disposable local Supabase
+        if: always()
+        run: supabase stop --no-backup
