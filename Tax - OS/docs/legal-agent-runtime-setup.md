@@ -22,6 +22,8 @@
 
 This runbook is for the **Primary** Supabase project. It does not deploy anything by itself.
 
+The Legal Agent foundation was merged into `main` through PR #26. This branch is now based on the updated `main` tree and contains the runtime-only changes plus the five no-op migration markers that match Primary's baseline history.
+
 ## Storage transfer status
 
 The Storage transfer to Primary has been completed and was verified:
