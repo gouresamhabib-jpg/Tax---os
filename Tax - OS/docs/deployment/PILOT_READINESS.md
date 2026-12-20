@@ -82,7 +82,7 @@ Use test clients and test identities first.
 4. Auth email delivery and team invitation delivery have not been verified with real external recipients.
 5. Cloudflare Pages deployment is active, but a stable custom domain and verified Cloudflare Access policy are still outstanding.
 6. The GitHub repository's `main` branch currently has no branch protection/ruleset. Enable required checks before treating the repository as a production release process.
-7. Legal Agent runtime changes are in draft PR #27. The worker schedule, import lease, audit trigger, and Legal Agent Edge Functions are not active in Primary. The two Vault secrets needed by the worker are absent; `pg_cron` and `pg_net` are available but not installed. PR #27's Deno checks and Flutter quality/build checks pass, but its database replay is blocked by the missing `taxos_prototype` schema baseline.
+7. Legal Agent runtime changes are in draft PR #27. The worker schedule, import lease, audit trigger, and Legal Agent Edge Functions are not active in Primary. The two Vault secrets needed by the worker are absent; `pg_cron` and `pg_net` are available but not installed. The baseline replay now passes; PR #27's full runtime replay and Flutter quality/build checks are being revalidated against the updated main branch.
 
 ## Pilot exit criteria
 
