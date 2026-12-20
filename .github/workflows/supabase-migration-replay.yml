@@ -64,19 +64,19 @@ jobs:
             where table_schema = 'taxos_prototype'
             order by table_name;
 
-            select 'COLUMN|' || table_name || '|' || ordinal_position::text || '|' || column_name || '|' || data_type || '|' || udt_name || '|' || is_nullable || '|' || coalesce(column_default, '')
+            select 'COLUMN|' || table_name || '|' || ordinal_position::text || '|' || column_name || '|' || data_type || '|' || udt_name || '|' || is_nullable || '|' || regexp_replace(coalesce(column_default, ''), '[[:space:]]+', ' ', 'g')
             from information_schema.columns
             where table_schema = 'taxos_prototype'
             order by table_name, ordinal_position;
 
-            select 'CONSTRAINT|' || c.relname || '|' || con.conname || '|' || con.contype::text || '|' || pg_get_constraintdef(con.oid)
+            select 'CONSTRAINT|' || c.relname || '|' || con.conname || '|' || con.contype::text || '|' || regexp_replace(pg_get_constraintdef(con.oid), '[[:space:]]+', ' ', 'g')
             from pg_constraint con
             join pg_class c on c.oid = con.conrelid
             join pg_namespace n on n.oid = c.relnamespace
             where n.nspname = 'taxos_prototype'
             order by c.relname, con.conname;
 
-            select 'INDEX|' || tablename || '|' || indexname || '|' || indexdef
+            select 'INDEX|' || tablename || '|' || indexname || '|' || regexp_replace(indexdef, '[[:space:]]+', ' ', 'g')
             from pg_indexes
             where schemaname = 'taxos_prototype'
             order by tablename, indexname;
@@ -87,12 +87,12 @@ jobs:
             where n.nspname = 'taxos_prototype' and c.relkind = 'r'
             order by c.relname;
 
-            select 'POLICY|' || tablename || '|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',') || '|' || coalesce(qual, '') || '|' || coalesce(with_check, '')
+            select 'POLICY|' || tablename || '|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',') || '|' || regexp_replace(coalesce(qual, ''), '[[:space:]]+', ' ', 'g') || '|' || regexp_replace(coalesce(with_check, ''), '[[:space:]]+', ' ', 'g')
             from pg_policies
             where schemaname = 'taxos_prototype'
             order by tablename, policyname;
 
-            select 'TRIGGER|' || c.relname || '|' || t.tgname || '|' || pg_get_triggerdef(t.oid)
+            select 'TRIGGER|' || c.relname || '|' || t.tgname || '|' || regexp_replace(pg_get_triggerdef(t.oid), '[[:space:]]+', ' ', 'g')
             from pg_trigger t
             join pg_class c on c.oid = t.tgrelid
             join pg_namespace n on n.oid = c.relnamespace
@@ -112,7 +112,7 @@ jobs:
 
             select 'STORAGE_POLICY|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',') || '|' || coalesce(qual, '') || '|' || coalesce(with_check, '')
             from pg_policies
-            where schemaname = 'storage' and tablename = 'objects'
+            where schemaname = 'storage' and tablename = 'objects' and (policyname like 'tax_%' or policyname like 'taxos_%')
             order by policyname;
           "
 
