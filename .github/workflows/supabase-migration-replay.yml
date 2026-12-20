@@ -53,6 +53,42 @@ jobs:
       - name: Replay migrations and seed data
         run: supabase db reset
 
+      - name: Report taxos_prototype schema fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -X -At -c "
+            select 'TABLE|' || table_name
+            from information_schema.tables
+            where table_schema = 'taxos_prototype'
+            order by table_name;
+
+            select 'COLUMN_COUNT|' || table_name || '|' || count(*)::text
+            from information_schema.columns
+            where table_schema = 'taxos_prototype'
+            group by table_name
+            order by table_name;
+
+            select 'POLICY|' || tablename || '|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',')
+            from pg_policies
+            where schemaname = 'taxos_prototype'
+            order by tablename, policyname;
+
+            select 'TRIGGER|' || c.relname || '|' || t.tgname
+            from pg_trigger t
+            join pg_class c on c.oid = t.tgrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'taxos_prototype' and not t.tgisinternal
+            order by c.relname, t.tgname;
+
+            select 'FUNCTION|' || p.proname || '|' || pg_get_function_identity_arguments(p.oid)
+            from pg_proc p
+            join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname in ('taxos_prototype', 'private')
+            order by n.nspname, p.proname, pg_get_function_identity_arguments(p.oid);
+          "
+
       - name: Stop disposable local Supabase
         if: always()
         run: supabase stop --no-backup
