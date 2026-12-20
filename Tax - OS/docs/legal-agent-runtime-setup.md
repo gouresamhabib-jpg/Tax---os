@@ -13,7 +13,7 @@
 > - `20261220150140 expose_taxos_prototype_api_schema`
 > - `20261220152321 grant_team_management_service_role_access`
 >
-> The repository now includes versioned baseline migrations `20261124090000_taxos_firm_client_registry.sql` and `20261124100000_taxos_client_assignments_work_items.sql`, promoted from the reviewed prototype SQL. These create the `taxos_prototype` schema, firm/client tables, client assignments, work items, RLS policies, grants, and validation/history triggers before the later application migrations. The five no-op marker files still represent Primary's pre-existing hosted migration baseline; they are not schema DDL. A clean disposable replay including the new baseline passed in run `50644560350`. PR #27 adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`, ordered after Primary's current migration history. The complete replay must also pass with those runtime migrations before any production migration is applied.
+> The repository now includes versioned baseline migrations `20261124090000_taxos_firm_client_registry.sql` and `20261124100000_taxos_client_assignments_work_items.sql`, promoted from the reviewed prototype SQL. These create the `taxos_prototype` schema, firm/client tables, client assignments, work items, RLS policies, grants, and validation/history triggers before the later application migrations. The five no-op marker files still represent Primary's pre-existing hosted migration baseline; they are not schema DDL. A clean disposable replay including the new baseline passed in run `50644560350`. PR #27 adds the runtime migrations `20261220155000`, `20261220160000`, `20261220161000`, and `20261220162000`, ordered after Primary's current migration history. A clean disposable replay of the complete branch passed in run `50648414791`; later commits re-run the same checks.
 >
 > **Do not run `supabase db push` or `migration repair` against Primary yet.** The baseline is now versioned and its clean replay passed, but the runtime branch still needs its own full replay. Then compare the complete replayed schema with Primary and confirm the existing live objects, RLS policies, grants, and triggers match before reconciling Primary's migration history.
 >
@@ -38,7 +38,7 @@ Migration `20261220162000_tax_legal_sources_storage_reconcile.sql` creates/recon
 
 ## Local migration replay
 
-The **Supabase migration replay** workflow runs automatically for pull requests and pushes to `main` whenever database migrations, seeds, or Supabase configuration change. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary. The baseline replay passed in run `50644560350`. The next replay on this runtime branch must confirm the three new Legal Agent migrations also apply cleanly.
+The **Supabase migration replay** workflow runs automatically for pull requests and pushes to `main` whenever database migrations, seeds, or Supabase configuration change. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary. The baseline replay passed in run `50644560350`. The complete runtime replay passed in run `50648414791`, including the policy hardening, queue worker runtime, scheduling guard, and Storage reconciliation migrations.
 
 ## Preflight validation
 
@@ -46,11 +46,11 @@ The GitHub workflow `Flutter quality checks` now runs `deno check` on the worker
 
 ## 1. Enable the required database extensions
 
-Live preflight on Primary (`taaljzdumkcdjedsvqld`) found Vault (`supabase_vault`) is installed, while `pg_cron` and `pg_net` are available but not installed. Enable `pg_cron` and `pg_net` in Supabase Dashboard → Database → Extensions before applying the scheduling migration. Do not reinstall Vault. The migration does not create or relocate platform-managed extensions; it creates the cron job only when the extension objects are present. The scheduled invocation safely does nothing until both Vault secrets exist.
+Live preflight on Primary (`taaljzdumkcdjedsvqld`) confirms Vault (`supabase_vault`) is installed, while `pg_cron` and `pg_net` are not installed. Enable `pg_cron` and `pg_net` in Supabase Dashboard → Database → Extensions before applying the scheduling migration. Do not reinstall Vault. The migration does not create or relocate platform-managed extensions; it creates the cron job only when the extension objects are present.
 
-## 2. Store the project URL and Secret Key in Vault
+## 2. Verify the existing project URL and Secret Key in Vault
 
-Live preflight found neither `taxos_supabase_url` nor `taxos_supabase_secret_key` in Primary's Vault. Create these two secrets after the runtime migration has enabled the extensions. Run this in the SQL Editor for the target project. Do not commit the actual Secret Key to Git or paste it into chat.
+Live preflight confirms that Primary already has `taxos_supabase_url` and `taxos_service_role_key`. The URL secret matches `https://taaljzdumkcdjedsvqld.supabase.co`, and the existing key is a current `sb_secret_...` Secret Key (its value was not displayed). The scheduling migration prefers `taxos_supabase_secret_key` if present and falls back to the existing `taxos_service_role_key`, so no new secret is required. Do not reveal, copy into Git, or paste the key into chat. If the key is rotated, update the existing Vault secret securely.
 
 ```sql
 select vault.create_secret(
@@ -83,7 +83,7 @@ Do not add an `Authorization: Bearer sb_secret_...` header. Secret API keys belo
 
 ## 4. Create or refresh the schedule
 
-The scheduling migration creates the named job automatically once `pg_cron`, `pg_net`, and Vault are available. The invocation safely no-ops until both Vault secrets exist. Check whether the job exists; only run the following SQL if it is absent:
+The scheduling migration creates the named job automatically once `pg_cron`, `pg_net`, and Vault are available. The existing Vault URL and Secret Key are already present. Check whether the job exists after applying the migration;
 
 ```sql
 select cron.schedule(
@@ -93,7 +93,7 @@ select cron.schedule(
 );
 ```
 
-The migration now creates the named job automatically. Do not run this SQL unless the job is absent; check `cron.job` first to avoid duplicate schedules.
+The migration now creates the named job automatically. Do not run a manual `cron.schedule` unless the job is absent; check `cron.job` first to avoid duplicate schedules.
 
 ## 5. Verify without processing customer data
 
