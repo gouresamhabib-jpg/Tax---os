@@ -13,9 +13,9 @@
 > - `20261220150140 expose_taxos_prototype_api_schema`
 > - `20261220152321 grant_team_management_service_role_access`
 >
-> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files are intentionally empty because the preceding historical migrations are the source of truth for fresh database replay. PR #27 currently adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`. These three versions are intentionally ordered after the two later migrations already recorded in Primary. The runtime migrations therefore do not sort ahead of the current hosted baseline.
+> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files do not create the existing `taxos_prototype` schema. The first disposable replay exposed this gap: `supabase db reset` stops at `20261128120000_private_rls_helpers.sql` because `taxos_prototype` does not exist yet. The repository therefore does not currently provide a clean, reproducible baseline for the live schema. PR #27 adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`, ordered after Primary's current migration history, but they must not be applied until a real baseline is checked in and the full replay passes.
 >
-> **Do not run `supabase db push` or `migration repair` against Primary yet.** First require the disposable GitHub migration-replay workflow to pass. Then compare the complete schema produced by replay with Primary and confirm every pre-baseline migration's effects are present. Only after that verification should the older local migration versions be marked as applied in Primary's migration history; that history repair is a separate production tracking change and has not been performed.
+> **Do not run `supabase db push` or `migration repair` against Primary yet.** First add a versioned schema baseline that recreates the current `taxos_prototype` objects, then require the disposable GitHub migration-replay workflow to pass. Compare the complete replayed schema with Primary before applying any runtime migration or changing migration history.
 >
 > `migration repair` changes only the migration-history table; it does not execute or validate SQL. Live schema checks show that Primary already has the job queue, source-scan tables, worker lease column, claim/enqueue RPCs, and private heartbeat/stale-job recovery functions. It is still missing the candidate import-lease columns and `importing` status, the append-only job-event trigger, the exposed stale-job recovery RPC, and the scheduled cron job.
 >
@@ -38,7 +38,7 @@ Migration `20261220162000_tax_legal_sources_storage_reconcile.sql` creates/recon
 
 ## Local migration replay
 
-The **Supabase migration replay** workflow now runs automatically for pull requests and pushes to `main` whenever database migrations, seeds, or Supabase configuration change. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary. The older manual replay job in the Flutter workflow remains available for an explicit rerun.
+The **Supabase migration replay** workflow runs automatically for pull requests and pushes to `main` whenever database migrations, seeds, or Supabase configuration change. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary. The latest replay failed at `20261128120000_private_rls_helpers.sql` because the repository has no migration creating `taxos_prototype`; this is a real baseline gap, not a runtime migration failure.
 
 ## Preflight validation
 
@@ -46,16 +46,7 @@ The GitHub workflow `Supabase Edge Function checks` runs `deno check` on the wor
 
 ## 1. Enable the required database extensions
 
-Live preflight on Primary (`taaljzdumkcdjedsvqld`) found:
-
-- Vault (`supabase_vault`) is installed.
-- `pg_cron` is not installed.
-- `pg_net` is not installed.
-- `cron.job` and `net.http_request_queue` are not present.
-
-Enable only the missing extensions, `pg_cron` and `pg_net`, in Supabase Dashboard → Database → Extensions. Do not reinstall Vault. Recheck the extension objects after enabling them.
-
-The scheduling migration (`20261220161000_schedule_tax_legal_agent_worker.sql`) intentionally skips creating the cron job if these extensions or Vault secrets are not ready yet.
+Live preflight on Primary (`taaljzdumkcdjedsvqld`) found Vault (`supabase_vault`) is installed, while `pg_cron` and `pg_net` are available but not installed. The updated scheduling migration enables both extensions and creates the cron job once the migration is applied. Do not reinstall Vault. The scheduled invocation safely does nothing until both Vault secrets exist.
 
 ## 2. Store the project URL and Secret Key in Vault
 
@@ -82,6 +73,7 @@ Deploy these functions from this project:
 - `tax-legal-agent-worker`
 - `tax-source-discovery`
 - `tax-source-import`
+- `tax-document-extract`
 
 The checked-in `supabase/config.toml` sets `verify_jwt = false` only for the worker and discovery endpoints. When deploying with the Supabase CLI, deploy from this project directory so those settings are applied. If deploying through the Dashboard, confirm that JWT verification is disabled for these two functions only.
 
@@ -101,7 +93,7 @@ select cron.schedule(
 );
 ```
 
-The same job name updates the existing job rather than creating a second named schedule.
+The migration now creates the named job automatically. Do not run this SQL unless the job is absent; check `cron.job` first to avoid duplicate schedules.
 
 ## 5. Verify without processing customer data
 
