@@ -1,11 +1,14 @@
--- Enable the supported Postgres extensions used by the background scheduler.
--- Both extensions are available in the hosted project; this makes the setup reproducible.
-create extension if not exists pg_net;
--- Supabase may preinstall pg_cron in a managed schema; do not attempt to relocate it.
-create extension if not exists pg_cron;
-
-grant usage on schema cron to postgres;
-grant all privileges on all tables in schema cron to postgres;
+-- Extension activation is managed at the Supabase project level. Enable pg_cron
+-- and pg_net in Dashboard -> Database -> Extensions before applying this migration.
+-- Do not create/relocate platform-managed extensions from an application migration.
+do $extension_grants$
+begin
+  if to_regclass('cron.job') is not null then
+    execute 'grant usage on schema cron to postgres';
+    execute 'grant all privileges on all tables in schema cron to postgres';
+  end if;
+end;
+$extension_grants$;
 
 -- Schedule the worker only when Cron, pg_net, Vault, and both Vault secrets are ready.
 create or replace function private.invoke_tax_legal_agent_worker()
