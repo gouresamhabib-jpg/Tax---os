@@ -13,9 +13,9 @@
 > - `20261220150140 expose_taxos_prototype_api_schema`
 > - `20261220152321 grant_team_management_service_role_access`
 >
-> The repository contains historical migrations from `20260717100000` through `20261216180000`, followed by five no-op marker files matching the Primary baseline versions. Those marker files do not create the existing `taxos_prototype` schema. The first disposable replay exposed this gap: `supabase db reset` stops at `20261128120000_private_rls_helpers.sql` because `taxos_prototype` does not exist yet. The repository therefore does not currently provide a clean, reproducible baseline for the live schema. PR #27 adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`, ordered after Primary's current migration history, but they must not be applied until a real baseline is checked in and the full replay passes.
+> The repository now includes versioned baseline migrations `20261124090000_taxos_firm_client_registry.sql` and `20261124100000_taxos_client_assignments_work_items.sql`, promoted from the reviewed prototype SQL. These create the `taxos_prototype` schema, firm/client tables, client assignments, work items, RLS policies, grants, and validation/history triggers before the later application migrations. The five no-op marker files still represent Primary's pre-existing hosted migration baseline; they are not schema DDL. A clean disposable replay including the new baseline passed in run `50644560350`. PR #27 adds runtime migrations `20261220160000`, `20261220161000`, and `20261220162000`, ordered after Primary's current migration history. The complete replay must also pass with those runtime migrations before any production migration is applied.
 >
-> **Do not run `supabase db push` or `migration repair` against Primary yet.** First add a versioned schema baseline that recreates the current `taxos_prototype` objects, then require the disposable GitHub migration-replay workflow to pass. Compare the complete replayed schema with Primary before applying any runtime migration or changing migration history.
+> **Do not run `supabase db push` or `migration repair` against Primary yet.** The baseline is now versioned and its clean replay passed, but the runtime branch still needs its own full replay. Then compare the complete replayed schema with Primary and confirm the existing live objects, RLS policies, grants, and triggers match before reconciling Primary's migration history.
 >
 > `migration repair` changes only the migration-history table; it does not execute or validate SQL. Live schema checks show that Primary already has the job queue, source-scan tables, worker lease column, claim/enqueue RPCs, and private heartbeat/stale-job recovery functions. It is still missing the candidate import-lease columns and `importing` status, the append-only job-event trigger, the exposed stale-job recovery RPC, and the scheduled cron job.
 >
@@ -23,7 +23,7 @@
 
 This runbook is for the **Primary** Supabase project. It does not deploy anything by itself.
 
-The Legal Agent foundation was merged into `main` through PR #26. This branch is now based on the updated `main` tree and contains the runtime-only changes plus the five no-op migration markers that match Primary's baseline history.
+The Legal Agent foundation was merged into `main` through PR #26. The firm/client schema baseline is now merged through PR #31. This branch is based on the updated `main` tree and contains the runtime changes plus the five no-op migration markers that match Primary's existing migration history.
 
 ## Storage transfer status
 
@@ -38,11 +38,11 @@ Migration `20261220162000_tax_legal_sources_storage_reconcile.sql` creates/recon
 
 ## Local migration replay
 
-The **Supabase migration replay** workflow runs automatically for pull requests and pushes to `main` whenever database migrations, seeds, or Supabase configuration change. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary. The latest replay failed at `20261128120000_private_rls_helpers.sql` because the repository has no migration creating `taxos_prototype`; this is a real baseline gap, not a runtime migration failure.
+The **Supabase migration replay** workflow runs automatically for pull requests and pushes to `main` whenever database migrations, seeds, or Supabase configuration change. It copies `database/migrations/*.sql` into `supabase/migrations/`, starts a disposable local Supabase stack, and runs `supabase db reset` with the configured seed. It does not connect to Primary. The baseline replay passed in run `50644560350`. The next replay on this runtime branch must confirm the three new Legal Agent migrations also apply cleanly.
 
 ## Preflight validation
 
-The GitHub workflow `Supabase Edge Function checks` runs `deno check` on the worker, discovery, and import functions for pull requests and pushes to `main`. A successful Flutter build alone does not validate these Deno functions.
+The GitHub workflow `Flutter quality checks` now runs `deno check` on the worker, discovery, import, and document-extraction functions for pull requests and pushes to `main`. A successful Flutter build alone does not validate these Deno functions.
 
 ## 1. Enable the required database extensions
 
@@ -50,7 +50,7 @@ Live preflight on Primary (`taaljzdumkcdjedsvqld`) found Vault (`supabase_vault`
 
 ## 2. Store the project URL and Secret Key in Vault
 
-Live preflight found neither `taxos_supabase_url` nor `taxos_supabase_secret_key` in Primary's Vault. Create these two secrets after the missing extensions are enabled. Run this in the SQL Editor for the target project. Do not commit the actual Secret Key to Git or paste it into chat.
+Live preflight found neither `taxos_supabase_url` nor `taxos_supabase_secret_key` in Primary's Vault. Create these two secrets after the runtime migration has enabled the extensions. Run this in the SQL Editor for the target project. Do not commit the actual Secret Key to Git or paste it into chat.
 
 ```sql
 select vault.create_secret(
@@ -83,7 +83,7 @@ Do not add an `Authorization: Bearer sb_secret_...` header. Secret API keys belo
 
 ## 4. Create or refresh the schedule
 
-If the scheduling migration ran before the extensions and Vault secrets were ready, run this after completing steps 1 and 2:
+The scheduling migration creates the named job automatically once `pg_cron`, `pg_net`, and Vault are available. The invocation safely no-ops until both Vault secrets exist. Check whether the job exists; only run the following SQL if it is absent:
 
 ```sql
 select cron.schedule(
@@ -114,4 +114,4 @@ select
   to_regclass('vault.decrypted_secrets') as vault_secrets;
 ```
 
-Do not invoke the worker against production customer sources until the deployed functions, Vault secrets, and cron schedule have been independently verified.
+Do not invoke the worker against production customer sources until the deployed functions, Vault secrets, and cron schedule have been independently verified. Scanned PDFs still need a separate OCR provider and credential; the current document-extraction function handles digital-text PDFs and does not yet perform OCR.
