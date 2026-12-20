@@ -1,5 +1,5 @@
-name: Flutter quality checks and web deployment
-# Builds the Flutter web app and deploys the staging frontend to Cloudflare Pages.
+name: Flutter quality checks
+# Validates Flutter UI, Supabase Edge Functions, and migration replay.
 
 on:
   workflow_dispatch:
@@ -8,6 +8,8 @@ on:
       - "Tax - OS/apps/mobile/**"
       - "Tax - OS/supabase/functions/**"
       - "Tax - OS/supabase/migrations/**"
+      - "Tax - OS/database/migrations/**"
+      - "Tax - OS/database/seeds/**"
       - ".github/workflows/flutter.yml"
   push:
     branches:
@@ -16,10 +18,16 @@ on:
       - "Tax - OS/apps/mobile/**"
       - "Tax - OS/supabase/functions/**"
       - "Tax - OS/supabase/migrations/**"
+      - "Tax - OS/database/migrations/**"
+      - "Tax - OS/database/seeds/**"
       - ".github/workflows/flutter.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: taxos-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   analyze-test-and-build-web:
@@ -93,3 +101,48 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  deno-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Legal Agent Edge Functions
+        run: |
+          deno check "Tax - OS/supabase/functions/tax-legal-agent-worker/index.ts"
+          deno check "Tax - OS/supabase/functions/tax-source-discovery/index.ts"
+          deno check "Tax - OS/supabase/functions/tax-source-import/index.ts"
+
+  replay-migrations:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: "Tax - OS"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+
+      - name: Sync application migrations into the Supabase CLI directory
+        run: cp database/migrations/*.sql supabase/migrations/
+
+      - name: Start disposable local Supabase
+        run: supabase start
+
+      - name: Replay all migrations and seeds
+        run: supabase db reset
+
+      - name: Stop disposable local Supabase
+        if: always()
+        run: supabase stop --no-backup
