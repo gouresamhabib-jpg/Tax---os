@@ -8,7 +8,20 @@ const cors = {
 };
 const jsonHeaders = { ...cors, "Content-Type": "application/json" };
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
-const MAX_PAGES = 26;
+const MAX_PAGES = 12;
+const MAX_SCAN_BUDGET_MS = 105_000;
+const MAX_FETCH_TIMEOUT_MS = 8_000;
+
+function getPublishableKey(): string {
+  const raw = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy anon key */ }
+  }
+  return Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+}
 
 function getServiceKey(): string {
   const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
@@ -19,6 +32,34 @@ function getServiceKey(): string {
     } catch { /* fall back to the legacy server key during migration */ }
   }
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+}
+
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Response exceeded configured size limit");
+        throw new Error(`Response exceeds the ${maxBytes} byte scan limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
 }
 
 function htmlText(value: string): string {
@@ -68,7 +109,7 @@ async function sha256(value: string): Promise<string> {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  let admin: ReturnType<typeof createClient> | null = null;
+  let admin: any = null;
   let firmId: string | null = null;
   let sourceId: string | null = null;
   let scanRunId: string | null = null;
@@ -76,14 +117,15 @@ Deno.serve(async (req: Request) => {
   try {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers: jsonHeaders });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const anon = getPublishableKey();
+    if (!anon) throw new Error("Supabase publishable key is not configured.");
     const service = getServiceKey();
     const authHeader = req.headers.get("Authorization") ?? "";
     const apiKeyHeader = req.headers.get("apikey") ?? "";
     const isServiceWorker = apiKeyHeader === service || authHeader === `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""}`;
     let userId: string | null = null;
     if (!isServiceWorker) {
-      const userClient = createClient(supabaseUrl, anon, { global: { headers: { Authorization: authHeader } } });
+      const userClient = createClient<any>(supabaseUrl, anon, { global: { headers: { Authorization: authHeader } } });
       const { data: userData, error: userError } = await userClient.auth.getUser();
       if (userError || !userData.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
       userId = userData.user.id;
@@ -95,7 +137,7 @@ Deno.serve(async (req: Request) => {
     if (!firmId || !sourceId) return new Response(JSON.stringify({ error: "firm_id and source_id are required" }), { status: 400, headers: jsonHeaders });
 
     const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? service;
-    admin = createClient(supabaseUrl, adminKey, { db: { schema: "taxos_prototype" } });
+    admin = createClient<any>(supabaseUrl, adminKey).schema("taxos_prototype");
     if (!isServiceWorker) {
       const { data: membership } = await admin.from("firm_memberships")
         .select("id, role, status").eq("firm_id", firmId).eq("user_id", userId)
@@ -114,6 +156,7 @@ Deno.serve(async (req: Request) => {
     const adapterType = source.adapter_type ?? "html";
     if (!["html", "pdf_repository"].includes(adapterType)) return new Response(JSON.stringify({ error: "This source adapter is registered but not yet supported by the current scanner.", adapter_type: adapterType }), { status: 409, headers: jsonHeaders });
     const maxPages = Math.max(1, Math.min(MAX_PAGES, Number(source.max_pages_per_scan ?? MAX_PAGES)));
+    const scanDeadline = Date.now() + MAX_SCAN_BUDGET_MS;
 
     const allowedHosts = Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
     const root = allowedUrl(source.base_url, source.base_url, allowedHosts);
@@ -134,10 +177,12 @@ Deno.serve(async (req: Request) => {
       if (!current) throw new Error("Page URL is outside the source host allowlist");
       let response: Response | null = null;
       for (let hop = 0; hop <= 4; hop++) {
+        const remainingMs = scanDeadline - Date.now();
+        if (remainingMs <= 0) throw new Error("Source scan time budget exhausted");
         response = await fetch(current.href, {
           redirect: "manual",
           headers: { "User-Agent": "TaxOS Legal Source Monitor/2.0", "Accept": "text/html,application/xhtml+xml" },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(Math.max(1, Math.min(MAX_FETCH_TIMEOUT_MS, remainingMs))),
         });
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
@@ -156,8 +201,7 @@ Deno.serve(async (req: Request) => {
       }
       const declaredLength = Number(response.headers.get("content-length") ?? "0");
       if (declaredLength > MAX_HTML_BYTES) throw new Error("HTML page exceeds the 3 MB scan limit");
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.byteLength > MAX_HTML_BYTES) throw new Error("HTML page exceeds the 3 MB scan limit");
+      const bytes = await readBodyWithLimit(response, MAX_HTML_BYTES);
       return {
         html: new TextDecoder("utf-8").decode(bytes),
         etag: response.headers.get("etag"),
@@ -180,7 +224,12 @@ Deno.serve(async (req: Request) => {
 
     const candidates = new Map<string, { title: string; page: string; type: string; mime: string }>();
     const pages = [...pageUrls.entries()].slice(0, maxPages);
+    let budgetExhausted = false;
     for (const [pageUrl, pageTitle] of pages) {
+      if (Date.now() >= scanDeadline) {
+        budgetExhausted = true;
+        break;
+      }
       if (/\.pdf($|\?)/i.test(new URL(pageUrl).pathname + new URL(pageUrl).search)) {
         candidates.set(pageUrl, { title: pageTitle, page: root.href, type: classify(pageTitle, pageUrl), mime: "application/pdf" });
         continue;
@@ -234,8 +283,9 @@ Deno.serve(async (req: Request) => {
     const { error: updateSourceError } = await admin.from("tax_import_sources").update({
       last_scanned_at: now.toISOString(),
       last_successful_scan_at: now.toISOString(),
-      last_scan_status: "success",
+      last_scan_status: budgetExhausted ? "partial" : "success",
       consecutive_failures: 0,
+      disabled_until: null,
       last_scan_error: null,
       last_etag: rootResponse.etag,
       last_modified_header: rootResponse.lastModified,
@@ -246,7 +296,7 @@ Deno.serve(async (req: Request) => {
     if (updateSourceError) throw updateSourceError;
 
     await admin.from("tax_source_scan_runs").update({
-      status: "succeeded",
+      status: budgetExhausted ? "partial" : "succeeded",
       completed_at: now.toISOString(),
       pages_checked: pages.length,
       candidates_found: candidates.size,
@@ -264,6 +314,7 @@ Deno.serve(async (req: Request) => {
       inserted,
       duplicates,
       next_scan_at: nextScan.toISOString(),
+      partial: budgetExhausted,
     }), { headers: jsonHeaders });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -275,8 +326,20 @@ Deno.serve(async (req: Request) => {
           error_code: "SOURCE_SCAN_FAILED",
         }).eq("firm_id", firmId).eq("id", scanRunId);
       }
+      const failures = Number(sourceRecord?.consecutive_failures ?? 0) + 1;
+      const retryMinutes = Math.min(1440, Math.max(15, Number(sourceRecord?.scan_interval_minutes ?? 360)) * (2 ** Math.min(failures, 4)));
+      const nextScanAt = new Date(Date.now() + retryMinutes * 60_000).toISOString();
+      const disabledUntil = failures >= 5
+        ? new Date(Date.now() + 24 * 60 * 60_000).toISOString()
+        : null;
       await admin.from("tax_import_sources").update({
-        last_scanned_at: now, last_scan_status: "failed", consecutive_failures: (Number(sourceRecord?.consecutive_failures ?? 0) + 1), last_scan_error: message.slice(0, 2000), updated_at: now,
+        last_scanned_at: now,
+        last_scan_status: "failed",
+        consecutive_failures: failures,
+        last_scan_error: message.slice(0, 2000),
+        next_scan_at: nextScanAt,
+        disabled_until: disabledUntil,
+        updated_at: now,
       }).eq("firm_id", firmId).eq("id", sourceId);
     }
     return new Response(JSON.stringify({ error: message }), { status: 500, headers: jsonHeaders });

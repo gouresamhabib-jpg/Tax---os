@@ -9,14 +9,37 @@ const cors = {
 };
 const PAGE_BATCH_SIZE = 2;
 
+function getPublishableKey(): string {
+  const raw = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy anon key */ }
+  }
+  return Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+}
+
+function getServiceKey(): string {
+  const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy service role key */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const headers = { ...cors, "Content-Type": "application/json" };
   try {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const anonKey = getPublishableKey();
+    const serviceKey = getServiceKey();
+    if (!anonKey || !serviceKey) throw new Error("Supabase publishable and server keys must be configured.");
     const authHeader = req.headers.get("Authorization") ?? "";
     const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
     const { data: auth, error: authError } = await userClient.auth.getUser();
@@ -25,7 +48,10 @@ Deno.serve(async (req: Request) => {
     const { firm_id, document_id } = await req.json();
     if (!firm_id || !document_id) return new Response(JSON.stringify({ error: "firm_id and document_id are required" }), { status: 400, headers });
 
-    const admin = createClient(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } });
+    const admin = createClient(supabaseUrl, serviceKey, {
+      db: { schema: "taxos_prototype" },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const { data: membership } = await admin.from("firm_memberships")
       .select("id,role,status").eq("firm_id", firm_id).eq("user_id", auth.user.id)
       .eq("status", "active").maybeSingle();

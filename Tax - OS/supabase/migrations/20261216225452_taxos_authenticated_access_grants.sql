@@ -1,0 +1,3 @@
+-- Historical marker for the Primary authenticated-access grants baseline.
+-- Grants are created by the preceding versioned migrations.
+-- This file intentionally performs no DDL.

@@ -8,6 +8,34 @@ const cors = {
 };
 const MAX_BYTES = 20 * 1024 * 1024;
 
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Document exceeded configured import limit");
+        throw new Error(`Document exceeds the ${Math.floor(maxBytes / (1024 * 1024))} MB import limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
 function cleanHtml(input: string): string {
   return input
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -43,28 +71,63 @@ function safeSourceUrl(value: string, allowedHosts: string[]): URL | null {
   } catch { return null; }
 }
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function extFor(mime: string): string {
   return mime === "application/pdf" ? "pdf" : "html";
 }
 
+function getPublishableKey(): string {
+  const raw = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy anon key */ }
+  }
+  return Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+}
+
+function getServiceKey(): string {
+  const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* fall back to the legacy service role key */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const headers = { ...cors, "Content-Type": "application/json" };
+  let admin: any = null;
+  let firmId: string | null = null;
+  let candidateId: string | null = null;
+  let processingToken: string | null = null;
+  let createdDocumentId: string | null = null;
+  let uploadedStoragePath: string | null = null;
   try {
     if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers });
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const anonKey = getPublishableKey();
+    if (!anonKey) throw new Error("Supabase publishable key is not configured.");
+    const serviceKey = getServiceKey();
+    if (!serviceKey) throw new Error("Supabase server key is not configured.");
     const authHeader = req.headers.get("Authorization") ?? "";
-    const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
+    const userClient = createClient<any>(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
     const { data: auth, error: authError } = await userClient.auth.getUser();
     if (authError || !auth.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers });
 
     const requestBody = await req.json();
-    const { firm_id, candidate_id } = requestBody;
+    firmId = typeof requestBody.firm_id === "string" ? requestBody.firm_id : null;
+    candidateId = typeof requestBody.candidate_id === "string" ? requestBody.candidate_id : null;
+    const firm_id = firmId;
+    const candidate_id = candidateId;
     const taxTypeIds: string[] = Array.isArray(requestBody.tax_type_ids)
       ? [...new Set(requestBody.tax_type_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
       : (typeof requestBody.tax_type_id === "string" && requestBody.tax_type_id.length > 0 ? [requestBody.tax_type_id] : []);
@@ -72,12 +135,23 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
     }
 
-    const admin = createClient(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } });
+    admin = createClient<any>(supabaseUrl, serviceKey).schema("taxos_prototype");
     const { data: membership } = await admin.from("firm_memberships")
       .select("id,role,status").eq("firm_id", firm_id).eq("user_id", auth.user.id).eq("status", "active").maybeSingle();
     if (!membership || !["owner", "admin", "manager"].includes(membership.role)) {
       return new Response(JSON.stringify({ error: "Only firm managers can import approved sources" }), { status: 403, headers });
     }
+
+    // Release imports abandoned by a crashed function. The token prevents an
+    // older invocation from completing after a newer invocation has claimed it.
+    const staleBefore = new Date(Date.now() - 30 * 60_000).toISOString();
+    const { error: staleReleaseError } = await admin.from("tax_import_candidates").update({
+      status: "pending",
+      processing_started_at: null,
+      processing_token: null,
+      last_processing_error: "Previous import lease expired; safe to retry.",
+    }).eq("firm_id", firm_id).eq("status", "importing").lt("processing_started_at", staleBefore);
+    if (staleReleaseError) throw staleReleaseError;
 
     const { data: candidate, error: candidateError } = await admin.from("tax_import_candidates")
       .select("id,firm_id,source_id,title,source_url,detected_document_type,status")
@@ -91,6 +165,24 @@ Deno.serve(async (req: Request) => {
     const allowedHosts = Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
     const sourceUrl = safeSourceUrl(candidate.source_url, allowedHosts);
     if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the source's explicit HTTPS host allowlist" }), { status: 400, headers });
+
+    processingToken = crypto.randomUUID();
+    const { data: claimedCandidate, error: claimError } = await admin.from("tax_import_candidates")
+      .update({
+        status: "importing",
+        processing_started_at: new Date().toISOString(),
+        processing_token: processingToken,
+        last_processing_error: null,
+      })
+      .eq("firm_id", firm_id)
+      .eq("id", candidate_id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+    if (claimError) throw claimError;
+    if (!claimedCandidate) {
+      return new Response(JSON.stringify({ error: "This candidate is already being imported or has already been reviewed." }), { status: 409, headers });
+    }
 
     let currentUrl = sourceUrl;
     let response: Response | null = null;
@@ -123,21 +215,19 @@ Deno.serve(async (req: Request) => {
         }
         break;
       }
-      if (!response || !response.ok) {
-        throw new Error("Official source returned HTTP " + (response?.status ?? "unknown"));
+      const finalResponse = response;
+      if (!finalResponse || !finalResponse.ok) {
+        throw new Error("Official source returned HTTP " + (finalResponse?.status ?? "unknown"));
       }
-      const contentLengthHeader = response.headers.get("content-length");
+      const contentLengthHeader = finalResponse.headers.get("content-length");
       const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
       if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
         throw new Error("Document exceeds the 20 MB import limit (Content-Length: " + contentLength + " bytes)");
       }
-      bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.length > MAX_BYTES) {
-        throw new Error("Document exceeds the 20 MB import limit (" + bytes.length + " bytes)");
-      }
+      bytes = await readBodyWithLimit(finalResponse, MAX_BYTES);
       if (bytes.length > 0) break;
-      lastEmptyResponse = "HTTP " + response.status +
-        ", content-type=" + (response.headers.get("content-type") ?? "unknown") +
+      lastEmptyResponse = "HTTP " + finalResponse.status +
+        ", content-type=" + (finalResponse.headers.get("content-type") ?? "unknown") +
         ", content-length=" + (contentLengthHeader ?? "not provided");
     }
     if (!bytes.length) {
@@ -146,14 +236,16 @@ Deno.serve(async (req: Request) => {
     const finalUrl = safeSourceUrl(currentUrl.href, allowedHosts);
     if (!finalUrl) throw new Error("The source URL is outside its explicit host allowlist");
 
-    const declaredType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    const declaredType = (response?.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const isPdf = declaredType === "application/pdf" || new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
     const mime = isPdf ? "application/pdf" : declaredType.includes("html") ? "text/html" : "";
     if (!mime) throw new Error("Unsupported content type: " + (declaredType || "unknown"));
     const extension = extFor(mime);
     const contentSha256 = await sha256(bytes);
     const documentId = crypto.randomUUID();
+    createdDocumentId = documentId;
     const storagePath = firm_id + "/" + documentId + "/original." + extension;
+    uploadedStoragePath = storagePath;
 
     let extractedText: string | null = null;
     let extractionNote: string | null = null;
@@ -209,12 +301,16 @@ Deno.serve(async (req: Request) => {
       throw linkError;
     }
 
-    const { error: updateError } = await admin.from("tax_import_candidates").update({
+    const { data: completedCandidate, error: updateError } = await admin.from("tax_import_candidates").update({
       status: "imported", imported_document_id: documentId,
       content_sha256: contentSha256, canonical_url: finalUrl.href,
       reviewed_by_membership_id: membership.id, reviewed_at: new Date().toISOString(),
-    }).eq("firm_id", firm_id).eq("id", candidate_id).eq("status", "pending");
+      processing_started_at: null, processing_token: null, last_processing_error: null,
+    }).eq("firm_id", firm_id).eq("id", candidate_id)
+      .eq("status", "importing").eq("processing_token", processingToken)
+      .select("id").maybeSingle();
     if (updateError) throw updateError;
+    if (!completedCandidate) throw new Error("Import claim expired before the candidate could be finalized.");
 
     return new Response(JSON.stringify({
       success: true, document_id: documentId, storage_path: storagePath,
@@ -223,6 +319,23 @@ Deno.serve(async (req: Request) => {
       requires_ocr: isPdf && !extractedText,
     }), { headers });
   } catch (error) {
-    return new Response(JSON.stringify({ error: String(error) }), { status: 500, headers });
+    const message = error instanceof Error ? error.message : String(error);
+    if (admin && firmId && candidateId && processingToken) {
+      await admin.from("tax_import_candidates").update({
+        status: "pending",
+        processing_started_at: null,
+        processing_token: null,
+        last_processing_error: message.slice(0, 2000),
+      }).eq("firm_id", firmId).eq("id", candidateId)
+        .eq("status", "importing").eq("processing_token", processingToken);
+    }
+    if (admin && firmId && createdDocumentId) {
+      await admin.from("tax_knowledge_documents").delete()
+        .eq("firm_id", firmId).eq("id", createdDocumentId);
+    }
+    if (admin && uploadedStoragePath) {
+      await admin.storage.from("tax-legal-sources").remove([uploadedStoragePath]);
+    }
+    return new Response(JSON.stringify({ error: message }), { status: 500, headers });
   }
 });

@@ -22,10 +22,13 @@ Deno.serve(async (req: Request) => {
     return Response.json({ error: "Unauthorized worker request" }, { status: 401 });
   }
   const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? service;
-  const admin = createClient(supabaseUrl, adminKey, { db: { schema: "taxos_prototype" }, auth: { persistSession: false, autoRefreshToken: false } });
+  const admin = createClient<any>(supabaseUrl, adminKey, { auth: { persistSession: false, autoRefreshToken: false } }).schema("taxos_prototype");
   const workerId = `${WORKER_ID}:${crypto.randomUUID()}`;
-  const summary = { enqueued: 0, claimed: 0, succeeded: 0, retrying: 0, dead_lettered: 0, errors: [] as string[] };
+  const summary = { recovered: 0, enqueued: 0, claimed: 0, succeeded: 0, retrying: 0, dead_lettered: 0, errors: [] as string[] };
   try {
+    const { data: recovered, error: recoverError } = await admin.rpc("recover_stale_tax_agent_jobs");
+    if (recoverError) throw recoverError;
+    summary.recovered = Number(recovered ?? 0);
     const { data: enqueued, error: enqueueError } = await admin.rpc("enqueue_due_tax_source_scans", { p_limit: 50 });
     if (enqueueError) throw enqueueError;
     summary.enqueued = Number(enqueued ?? 0);
