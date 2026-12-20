@@ -131,9 +131,14 @@ Deno.serve(async (req: Request) => {
     const taxTypeIds: string[] = Array.isArray(requestBody.tax_type_ids)
       ? [...new Set(requestBody.tax_type_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
       : (typeof requestBody.tax_type_id === "string" && requestBody.tax_type_id.length > 0 ? [requestBody.tax_type_id] : []);
-    const domainIds: string[] = Array.isArray(requestBody.domain_ids)
-      ? [...new Set(requestBody.domain_ids.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))]
-      : [];
+    const domainIds: string[] = [];
+    if (Array.isArray(requestBody.domain_ids)) {
+      for (const rawDomainId of requestBody.domain_ids as unknown[]) {
+        if (typeof rawDomainId === "string" && rawDomainId.length > 0 && !domainIds.includes(rawDomainId)) {
+          domainIds.push(rawDomainId);
+        }
+      }
+    }
     if (!firm_id || !candidate_id || taxTypeIds.length === 0) {
       return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
     }
