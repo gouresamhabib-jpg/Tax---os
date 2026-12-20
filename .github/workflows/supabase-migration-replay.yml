@@ -47,6 +47,19 @@ jobs:
           compgen -G "database/migrations/*.sql" >/dev/null
           cp database/migrations/*.sql supabase/migrations/
 
+      - name: Isolate local Supabase ports
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i \
+            -e 's/port = 54321/port = 55321/' \
+            -e 's/port = 54322/port = 55322/' \
+            -e 's/shadow_port = 54320/shadow_port = 55320/' \
+            -e 's/port = 54329/port = 55329/' \
+            -e 's/port = 54323/port = 55323/' \
+            -e 's/port = 54324/port = 55324/' \
+            supabase/config.toml
+
       - name: Start disposable local Supabase
         run: supabase start
 
