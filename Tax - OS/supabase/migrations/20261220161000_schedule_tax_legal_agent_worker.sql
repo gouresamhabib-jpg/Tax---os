@@ -1,3 +1,11 @@
+-- Enable the supported Postgres extensions used by the background scheduler.
+-- Both extensions are available in the hosted project; this makes the setup reproducible.
+create extension if not exists pg_net;
+create extension if not exists pg_cron with schema pg_catalog;
+
+grant usage on schema cron to postgres;
+grant all privileges on all tables in schema cron to postgres;
+
 -- Schedule the worker only when Cron, pg_net, Vault, and both Vault secrets are ready.
 create or replace function private.invoke_tax_legal_agent_worker()
 returns bigint
@@ -45,25 +53,21 @@ begin
   if to_regclass('cron.job') is null
      or to_regclass('vault.decrypted_secrets') is null
      or to_regclass('net.http_request_queue') is null then
-    raise notice 'TaxOS worker was not scheduled. Enable pg_cron, pg_net and Vault, add Vault secrets, then run the scheduling SQL.';
+    raise notice 'TaxOS worker was not scheduled. Verify pg_cron, pg_net and Vault are enabled.';
     return;
   end if;
 
-  if (
-    select count(distinct name)
-    from vault.decrypted_secrets
-    where name in ('taxos_supabase_url', 'taxos_supabase_secret_key')
-  ) < 2 then
-    raise notice 'TaxOS worker was not scheduled. Add both required secrets to Vault first.';
-    return;
-  end if;
-
-  execute $sql$
-    select cron.schedule(
+  -- The worker invocation safely returns without making a request until both
+  -- Vault secrets exist. Scheduling now means adding the secrets later is enough
+  -- to activate the worker; no migration rerun is required.
+  if not exists (
+    select 1 from cron.job where jobname = 'taxos-legal-agent-worker'
+  ) then
+    perform cron.schedule(
       'taxos-legal-agent-worker',
       '* * * * *',
       'select private.invoke_tax_legal_agent_worker();'
-    )
-  $sql$;
+    );
+  end if;
 end;
 $schedule$;
