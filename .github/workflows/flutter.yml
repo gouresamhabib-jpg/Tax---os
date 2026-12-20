@@ -63,11 +63,23 @@ jobs:
       - name: Test
         run: flutter test
 
+      - name: Validate Supabase web configuration
+        shell: bash
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::Add the SUPABASE_PUBLISHABLE_KEY repository variable before building the web app."
+            exit 1
+          fi
+
       - name: Build Supabase-connected Flutter Web
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: >-
           flutter build web --release
           --dart-define=SUPABASE_URL=https://taaljzdumkcdjedsvqld.supabase.co
-          --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          --dart-define=SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY
           --dart-define=SUPABASE_SCHEMA=taxos_prototype
 
       - name: Upload web preview artifact
