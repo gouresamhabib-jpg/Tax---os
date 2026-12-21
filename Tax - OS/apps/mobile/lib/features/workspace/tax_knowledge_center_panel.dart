@@ -254,8 +254,44 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
 
   Future<void> _showDocument(Map<String, dynamic> document) async {
     bool analyzing = false;
+    bool autoAnalysisStarted = false;
     Map<String, dynamic>? analysisResult;
     String? analysisError;
+    try {
+      final saved = await _db.from('tax_ai_document_analyses')
+          .select('result,status')
+          .eq('firm_id', widget.firmId)
+          .eq('document_id', document['id'])
+          .eq('status', 'completed')
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      if (saved != null && saved['result'] is Map) {
+        analysisResult = Map<String, dynamic>.from(saved['result'] as Map);
+      }
+    } catch (_) {
+      // The automatic analysis below remains the source of truth if history cannot load.
+    }
+    Future<void> runAutomaticAnalysis(StateSetter refreshDialog) async {
+      refreshDialog(() { analyzing = true; analysisError = null; });
+      try {
+        final response = await Supabase.instance.client.functions.invoke(
+          'tax-ai-document-analyze',
+          body: {'firm_id': widget.firmId, 'document_id': document['id']},
+        );
+        if (response.status < 200 || response.status >= 300) {
+          final data = response.data;
+          throw Exception(data is Map ? (data['error'] ?? data['provider_message'] ?? data).toString() : data.toString());
+        }
+        final data = Map<String, dynamic>.from(response.data as Map);
+        refreshDialog(() {
+          analyzing = false;
+          analysisResult = Map<String, dynamic>.from(data['analysis'] as Map);
+        });
+      } catch (e) {
+        refreshDialog(() { analyzing = false; analysisError = e.toString(); });
+      }
+    }
     final articles = await _db.from('tax_knowledge_articles')
         .select('id, article_number, article_title, article_text, effective_from, effective_to, version_label')
         .eq('firm_id', widget.firmId)
@@ -265,7 +301,14 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, refreshDialog) => AlertDialog(
+        builder: (context, refreshDialog) {
+          if (widget.canManage && analysisResult == null && !autoAnalysisStarted) {
+            autoAnalysisStarted = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) runAutomaticAnalysis(refreshDialog);
+            });
+          }
+          return AlertDialog(
           title: Text(document['title']?.toString() ?? ''),
           content: SizedBox(
             width: 680,
@@ -292,8 +335,14 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                     label: Text(tr('فتح الملف المرفق','Open attached PDF')),
                   )),
                 if ((document['summary'] ?? '').toString().isNotEmpty) _detail(tr('ملخص','Summary'), document['summary'].toString()),
+                if (analyzing)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(children: [
+                    const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 8),
+                    Text(tr('جارٍ إنشاء التحليل تلقائيًا...','Generating analysis automatically...')),
+                  ])),
                 if (analysisError != null)
-                  Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(analysisError!, style: const TextStyle(color: Colors.red))),
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(tr('تعذر إنشاء التحليل تلقائيًا: ','Automatic analysis failed: ') + analysisError!, style: const TextStyle(color: Colors.red))),
                 if (analysisResult != null) ...[
                   const Divider(height: 24),
                   Text(tr('تحليل الذكاء الاصطناعي','AI analysis'), style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -364,36 +413,10 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             ),
           ),
           actions: [
-            if (widget.canManage)
-              OutlinedButton.icon(
-                onPressed: analyzing ? null : () async {
-                  refreshDialog(() { analyzing = true; analysisError = null; analysisResult = null; });
-                  try {
-                    final response = await Supabase.instance.client.functions.invoke(
-                      'tax-ai-document-analyze',
-                      body: {'firm_id': widget.firmId, 'document_id': document['id']},
-                    );
-                    if (response.status < 200 || response.status >= 300) {
-                      final data = response.data;
-                      throw Exception(data is Map ? (data['error'] ?? data).toString() : data.toString());
-                    }
-                    final data = Map<String, dynamic>.from(response.data as Map);
-                    refreshDialog(() {
-                      analyzing = false;
-                      analysisResult = Map<String, dynamic>.from(data['analysis'] as Map);
-                    });
-                  } catch (e) {
-                    refreshDialog(() { analyzing = false; analysisError = e.toString(); });
-                  }
-                },
-                icon: analyzing
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.auto_awesome),
-                label: Text(analyzing ? tr('جارٍ التحليل...','Analyzing...') : tr('حلّل بالذكاء الاصطناعي','Analyze with AI')),
-              ),
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق','Close'))),
           ],
-        ),
+        );
+        },
       ),
     );
   }
