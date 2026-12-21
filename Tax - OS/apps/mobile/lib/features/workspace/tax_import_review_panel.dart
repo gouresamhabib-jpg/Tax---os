@@ -427,6 +427,30 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       // Import stores the original PDF first; extract its text in bounded two-page
       // requests immediately afterwards so large PDFs do not exhaust one Edge call.
       await _extractDocument(documentId);
+
+      // Automatically analyze every newly approved/imported legal source after
+      // extraction completes. Import remains successful if the AI provider is unavailable.
+      try {
+        final analysisResponse = await Supabase.instance.client.functions.invoke(
+          'tax-ai-document-analyze',
+          body: {'firm_id': widget.firmId, 'document_id': documentId},
+        );
+        if (analysisResponse.status < 200 || analysisResponse.status >= 300) {
+          final details = analysisResponse.data;
+          throw Exception(details is Map
+              ? (details['provider_message'] ?? details['error'] ?? details).toString()
+              : details.toString());
+        }
+        _message(tr(
+          'تم اعتماد المستند واستخراج نصه وتحليله بالذكاء الاصطناعي بنجاح.',
+          'Source approved, text extracted, and AI analysis completed.',
+        ));
+      } catch (analysisError) {
+        _message(tr(
+          'تم استيراد المستند، لكن تعذر التحليل التلقائي: $analysisError',
+          'Document imported, but automatic AI analysis failed: $analysisError',
+        ), error: true);
+      }
     } catch (e) {
       _message(e.toString(), error: true);
     }
