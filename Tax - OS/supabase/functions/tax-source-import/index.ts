@@ -143,7 +143,7 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
     }
 
-    admin = createClient<any>(supabaseUrl, serviceKey).schema("taxos_prototype");
+    admin = createClient<any>(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } });
     const { data: membership } = await admin.from("firm_memberships")
       .select("id,role,status").eq("firm_id", firm_id).eq("user_id", auth.user.id).eq("status", "active").maybeSingle();
     if (!membership || !["owner", "admin", "manager"].includes(membership.role)) {
