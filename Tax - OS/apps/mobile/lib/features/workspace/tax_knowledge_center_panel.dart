@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -252,6 +253,9 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   }
 
   Future<void> _showDocument(Map<String, dynamic> document) async {
+    bool analyzing = false;
+    Map<String, dynamic>? analysisResult;
+    String? analysisError;
     final articles = await _db.from('tax_knowledge_articles')
         .select('id, article_number, article_title, article_text, effective_from, effective_to, version_label')
         .eq('firm_id', widget.firmId)
@@ -288,6 +292,16 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                     label: Text(tr('فتح الملف المرفق','Open attached PDF')),
                   )),
                 if ((document['summary'] ?? '').toString().isNotEmpty) _detail(tr('ملخص','Summary'), document['summary'].toString()),
+                if (analysisError != null)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(analysisError!, style: const TextStyle(color: Colors.red))),
+                if (analysisResult != null) ...[
+                  const Divider(height: 24),
+                  Text(tr('تحليل الذكاء الاصطناعي','AI analysis'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  SelectableText(const JsonEncoder.withIndent('  ').convert(analysisResult)),
+                  const SizedBox(height: 8),
+                  Text(tr('تنبيه: يلزم مراجعة بشرية قبل الاعتماد.','Review by a qualified person before relying on this analysis.'), style: Theme.of(context).textTheme.labelSmall),
+                ],
                 const Divider(height: 28),
                 Row(children: [
                   Expanded(child: Text(tr('ربط حالات المثل والسوابق','Link similar cases & precedents'), style: const TextStyle(fontWeight: FontWeight.bold))),
@@ -349,7 +363,36 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
               ]),
             ),
           ),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق','Close')))],
+          actions: [
+            if (widget.canManage)
+              OutlinedButton.icon(
+                onPressed: analyzing ? null : () async {
+                  refreshDialog(() { analyzing = true; analysisError = null; analysisResult = null; });
+                  try {
+                    final response = await Supabase.instance.client.functions.invoke(
+                      'tax-ai-document-analyze',
+                      body: {'firm_id': widget.firmId, 'document_id': document['id']},
+                    );
+                    if (response.status < 200 || response.status >= 300) {
+                      final data = response.data;
+                      throw Exception(data is Map ? (data['error'] ?? data).toString() : data.toString());
+                    }
+                    final data = Map<String, dynamic>.from(response.data as Map);
+                    refreshDialog(() {
+                      analyzing = false;
+                      analysisResult = Map<String, dynamic>.from(data['analysis'] as Map);
+                    });
+                  } catch (e) {
+                    refreshDialog(() { analyzing = false; analysisError = e.toString(); });
+                  }
+                },
+                icon: analyzing
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.auto_awesome),
+                label: Text(analyzing ? tr('جارٍ التحليل...','Analyzing...') : tr('حلّل بالذكاء الاصطناعي','Analyze with AI')),
+              ),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق','Close'))),
+          ],
         ),
       ),
     );
