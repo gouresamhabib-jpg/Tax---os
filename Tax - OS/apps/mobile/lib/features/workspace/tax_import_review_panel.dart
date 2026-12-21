@@ -37,6 +37,14 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
+  String _functionError(dynamic response) {
+    final data = response.data;
+    if (data is Map) {
+      return (data['error'] ?? data['message'] ?? data).toString();
+    }
+    return data?.toString() ?? 'HTTP ${response.status}';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -189,7 +197,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
         body: {'firm_id': widget.firmId, 'source_id': source['id']},
       );
       if (response.status < 200 || response.status >= 300) {
-        throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
+        throw Exception(_functionError(response));
       }
       final data = Map<String, dynamic>.from(response.data as Map);
       await _load();
