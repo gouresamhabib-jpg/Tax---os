@@ -76,6 +76,31 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", buffer);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+function htmlDecode(value: string): string {
+  return value.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"').replace(/&#39;/gi, "'")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
+}
+function findDocumentLinks(html: string, pageUrl: URL, allowedHosts: string[]): Array<{title:string;url:string}> {
+  const found = new Map<string, {title:string;url:string}>();
+  const pattern = /<a\b([^>]*?)href\s*=\s*["']([^"'#]+)["']([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(html)) !== null && found.size < 30) {
+    let target: URL | null = null;
+    try { target = safeSourceUrl(new URL(htmlDecode(match[2].trim()), pageUrl).href, allowedHosts); } catch { continue; }
+    if (!target) continue;
+    const label = htmlDecode(match[4].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    const context = (match[1] + " " + match[3]).replace(/<[^>]+>/g, " ");
+    const isPdf = /\.pdf($|[?#])/i.test(target.pathname + target.search);
+    const looksLikeDownload = /(download|attachment|document|file|publication|gazette|legislation|viewfile|\.pdf)/i.test(target.href + " " + label + " " + context);
+    if (!isPdf && !looksLikeDownload) continue;
+    if (target.href === pageUrl.href) continue;
+    found.set(target.href, { title: label || target.pathname.split("/").pop() || "Official document", url: target.href });
+  }
+  return [...found.values()];
+}
+
 function extFor(mime: string): string {
   return mime === "application/pdf" ? "pdf" : "html";
 }
@@ -124,6 +149,8 @@ Deno.serve(async (req: Request) => {
     if (authError || !auth.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers });
 
     const requestBody = await req.json();
+    const selectedDocumentUrl = typeof requestBody.selected_document_url === "string" ? requestBody.selected_document_url : null;
+    const selectedDocumentTitle = typeof requestBody.selected_document_title === "string" ? requestBody.selected_document_title.trim() : "";
     firmId = typeof requestBody.firm_id === "string" ? requestBody.firm_id : null;
     candidateId = typeof requestBody.candidate_id === "string" ? requestBody.candidate_id : null;
     const firm_id = firmId;
@@ -143,7 +170,7 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: "firm_id, candidate_id and at least one tax_type_id are required" }), { status: 400, headers });
     }
 
-    admin = createClient<any>(supabaseUrl, serviceKey).schema("taxos_prototype");
+    admin = createClient<any>(supabaseUrl, serviceKey, { db: { schema: "taxos_prototype" } } as any);
     const { data: membership } = await admin.from("firm_memberships")
       .select("id,role,status").eq("firm_id", firm_id).eq("user_id", auth.user.id).eq("status", "active").maybeSingle();
     if (!membership || !["owner", "admin", "manager"].includes(membership.role)) {
@@ -171,8 +198,8 @@ Deno.serve(async (req: Request) => {
       .select("base_url,is_active,source_name,source_category,trust_level,allowed_hosts").eq("firm_id", firm_id).eq("id", candidate.source_id).single();
     if (sourceError || !source || !source.is_active) return new Response(JSON.stringify({ error: "Registered source is unavailable" }), { status: 400, headers });
     const allowedHosts = Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
-    const sourceUrl = safeSourceUrl(candidate.source_url, allowedHosts);
-    if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate URL is outside the source's explicit HTTPS host allowlist" }), { status: 400, headers });
+    const sourceUrl = safeSourceUrl(selectedDocumentUrl ?? candidate.source_url, allowedHosts);
+    if (!sourceUrl) return new Response(JSON.stringify({ error: "Candidate/document URL is outside the source's explicit HTTPS host allowlist" }), { status: 400, headers });
 
     processingToken = crypto.randomUUID();
     const { data: claimedCandidate, error: claimError } = await admin.from("tax_import_candidates")
@@ -248,6 +275,27 @@ Deno.serve(async (req: Request) => {
     const isPdf = declaredType === "application/pdf" || new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
     const mime = isPdf ? "application/pdf" : declaredType.includes("html") ? "text/html" : "";
     if (!mime) throw new Error("Unsupported content type: " + (declaredType || "unknown"));
+
+    // A discovered URL may be a landing page listing separate laws/PDFs.
+    // Ask the reviewer to select the actual instrument instead of archiving the directory page.
+    if (mime === "text/html" && !selectedDocumentUrl) {
+      const html = new TextDecoder("utf-8").decode(bytes);
+      const links = findDocumentLinks(html, finalUrl, allowedHosts);
+      if (links.length > 0) {
+        const { error: releaseError } = await admin.from("tax_import_candidates").update({
+          status: "pending", processing_started_at: null, processing_token: null,
+          last_processing_error: null,
+        }).eq("firm_id", firm_id).eq("id", candidate_id)
+          .eq("status", "importing").eq("processing_token", processingToken);
+        if (releaseError) throw releaseError;
+        processingToken = null;
+        return new Response(JSON.stringify({
+          success: false, requires_document_selection: true,
+          landing_page_url: finalUrl.href, documents: links,
+          message: "This page contains separate official documents. Select the document to import.",
+        }), { headers });
+      }
+    }
     const extension = extFor(mime);
     const contentSha256 = await sha256(bytes);
     const documentId = crypto.randomUUID();
@@ -277,7 +325,7 @@ Deno.serve(async (req: Request) => {
       id: documentId,
       firm_id,
       document_type: candidate.detected_document_type,
-      title: candidate.title,
+      title: selectedDocumentTitle || candidate.title,
       issuing_authority: source.source_name,
       source_url: finalUrl.href,
       storage_path: storagePath,
