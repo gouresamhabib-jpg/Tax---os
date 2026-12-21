@@ -64,7 +64,16 @@ function isSafeConfiguredHost(host: string): boolean {
 function safeSourceUrl(value: string, allowedHosts: string[]): URL | null {
   try {
     const u = new URL(value);
-    const allowed = new Set(allowedHosts.map(normalizeHost).filter(isSafeConfiguredHost));
+    const configuredHosts = allowedHosts.map(normalizeHost).filter(isSafeConfiguredHost);
+    const allowed = new Set<string>();
+    for (const host of configuredHosts) {
+      allowed.add(host);
+      // Government portals sometimes publish links on the apex host while the
+      // registered source is configured with its www alias (or vice versa).
+      // Permit only this exact www/apex pair, never arbitrary sibling subdomains.
+      if (host.startsWith("www.")) allowed.add(host.slice(4));
+      else allowed.add("www." + host);
+    }
     if (u.protocol !== "https:" || !allowed.has(normalizeHost(u.hostname))) return null;
     if (u.username || u.password || (u.port && u.port !== "443")) return null;
     return u;
