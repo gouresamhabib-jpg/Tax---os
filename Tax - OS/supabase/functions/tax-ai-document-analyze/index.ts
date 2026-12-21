@@ -94,8 +94,8 @@ Deno.serve(async (req: Request) => {
       form.append("files", file, "tax-source.pdf");
       form.append("conversionOptions", JSON.stringify({ output: { format: "text" }, pdf: { metadata: false } }));
       const conversionResponse = await fetch(
-        \`https://api.cloudflare.com/client/v4/accounts/\${cloudflareAccountId}/ai/tomarkdown\`,
-        { method: "POST", headers: { Authorization: \`Bearer \${cloudflareToken}\` }, body: form, signal: AbortSignal.timeout(120000) },
+        `https://api.cloudflare.com/client/v4/accounts/${cloudflareAccountId}/ai/tomarkdown`,
+        { method: "POST", headers: { Authorization: `Bearer ${cloudflareToken}` }, body: form, signal: AbortSignal.timeout(120000) },
       );
       const conversionBody = await conversionResponse.json().catch(() => ({}));
       if (!conversionResponse.ok || conversionBody?.success !== true) {
@@ -115,14 +115,14 @@ Deno.serve(async (req: Request) => {
 
     if (!extractedText) return Response.json({ error: "No readable text was extracted from this document." }, { status: 422, headers });
 
-    const systemPrompt = \`أنت مساعد بحث وتحليل ضريبي مصري داخل TaxOS. حلل المصدر المقدم فقط ولا تخترع نصوص مواد أو أرقام قرارات أو تواريخ أو نسب. اكتب بالعربية المهنية الواضحة. افصل بين ما ينص عليه المستند صراحة وما تستنتجه. إذا كان النص غير كافٍ أو غير واضح فاذكر ذلك. لا تقدم رأيًا نهائيًا ملزمًا ولا تفترض أن النص ما زال ساريًا دون دليل من المصدر. أخرج JSON صالحًا فقط بالمفاتيح: document_overview (ملخص موجز)، key_provisions (مصفوفة أحكام رئيسية مع reference إن وجد)، effective_dates (مصفوفة تواريخ وأثرها)، taxpayer_impacts (مصفوفة آثار عملية)، required_actions (مصفوفة إجراءات)، risks_and_ambiguities (مصفوفة نقاط تحتاج تحقق)، source_limitations (مصفوفة حدود التحليل)، confidence (low|medium|high)، human_review_required (true). لا تستنتج أرقام مواد غير موجودة.\`;
+    const systemPrompt = `أنت مساعد بحث وتحليل ضريبي مصري داخل TaxOS. حلل المصدر المقدم فقط ولا تخترع نصوص مواد أو أرقام قرارات أو تواريخ أو نسب. اكتب بالعربية المهنية الواضحة. افصل بين ما ينص عليه المستند صراحة وما تستنتجه. إذا كان النص غير كافٍ أو غير واضح فاذكر ذلك. لا تقدم رأيًا نهائيًا ملزمًا ولا تفترض أن النص ما زال ساريًا دون دليل من المصدر. أخرج JSON صالحًا فقط بالمفاتيح: document_overview (ملخص موجز)، key_provisions (مصفوفة أحكام رئيسية مع reference إن وجد)، effective_dates (مصفوفة تواريخ وأثرها)، taxpayer_impacts (مصفوفة آثار عملية)، required_actions (مصفوفة إجراءات)، risks_and_ambiguities (مصفوفة نقاط تحتاج تحقق)، source_limitations (مصفوفة حدود التحليل)، confidence (low|medium|high)، human_review_required (true). لا تستنتج أرقام مواد غير موجودة.`;
 
-    const userPrompt = \`حلل المستند التالي وأخرج النتيجة النهائية في JSON object صالح فقط.\nبيانات المستند: \${JSON.stringify(metadata)}\n\nالنص المستخرج من المستند:\n\${extractedText.slice(0, 70000)}\`;
+    const userPrompt = `حلل المستند التالي وأخرج النتيجة النهائية في JSON object صالح فقط.\nبيانات المستند: ${JSON.stringify(metadata)}\n\nالنص المستخرج من المستند:\n${extractedText.slice(0, 70000)}`;
     const aiResponse = await fetch(
-      \`https://api.cloudflare.com/client/v4/accounts/\${cloudflareAccountId}/ai/v1/chat/completions\`,
+      `https://api.cloudflare.com/client/v4/accounts/${cloudflareAccountId}/ai/v1/chat/completions`,
       {
         method: "POST",
-        headers: { Authorization: \`Bearer \${cloudflareToken}\`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${cloudflareToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
           messages: [
