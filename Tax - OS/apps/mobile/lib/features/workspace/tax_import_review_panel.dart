@@ -405,7 +405,7 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
     if (acceptedTypes.isEmpty) return;
 
     try {
-      final response = await Supabase.instance.client.functions.invoke(
+      var response = await Supabase.instance.client.functions.invoke(
         'tax-source-import',
         body: {
           'firm_id': widget.firmId,
@@ -417,7 +417,67 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       if (response.status < 200 || response.status >= 300) {
         throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
       }
-      final result = Map<String, dynamic>.from(response.data as Map);
+      var result = Map<String, dynamic>.from(response.data as Map);
+
+      // If the official URL is a directory/landing page, let the reviewer
+      // choose the actual law/PDF before importing it.
+      if (result['requires_document_selection'] == true) {
+        final documents = List<Map<String, dynamic>>.from(
+          (result['documents'] as List? ?? const []).map(
+            (item) => Map<String, dynamic>.from(item as Map),
+          ),
+        );
+        final selected = await showDialog<Map<String, dynamic>>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(tr('اختر المستند القانوني المطلوب', 'Choose the legal document')),
+            content: SizedBox(
+              width: 560,
+              child: documents.isEmpty
+                  ? Text(tr('لم يتم العثور على مستندات قابلة للاختيار.', 'No selectable documents were found.'))
+                  : SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: documents.map((item) => ListTile(
+                          leading: const Icon(Icons.picture_as_pdf_outlined),
+                          title: Text(item['title']?.toString() ?? tr('مستند رسمي', 'Official document')),
+                          subtitle: Text(item['url']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(dialogContext, item),
+                        )).toList(),
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(tr('إلغاء', 'Cancel')),
+              ),
+            ],
+          ),
+        );
+        if (selected == null) return;
+        response = await Supabase.instance.client.functions.invoke(
+          'tax-source-import',
+          body: {
+            'firm_id': widget.firmId,
+            'candidate_id': candidate['id'],
+            'tax_type_ids': acceptedTypes.toList(),
+            'domain_ids': acceptedDomains.toList(),
+            'selected_document_url': selected['url'],
+            'selected_document_title': selected['title'],
+          },
+        );
+        if (response.status < 200 || response.status >= 300) {
+          throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
+        }
+        result = Map<String, dynamic>.from(response.data as Map);
+        if (result['requires_document_selection'] == true) {
+          throw Exception(tr(
+            'الرابط المختار ما زال يعرض صفحة تحتوي على مستندات أخرى. اختر رابط ملف PDF مباشر.',
+            'The selected link still points to a page containing more documents. Select a direct PDF link.',
+          ));
+        }
+      }
       await _load();
       if (!mounted) return;
       final documentId = result['document_id']?.toString();
