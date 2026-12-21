@@ -97,7 +97,8 @@ Deno.serve(async (req: Request) => {
       ];
     }
 
-    // The Responses API requires the word JSON in the user message when json_object is selected.\n    // Keep this instruction in the user input for both text-based and file-based analysis.
+    // The Responses API requires the word JSON in the user message when json_object is selected.
+    // Keep this instruction in the user input for both text-based and file-based analysis.
     inputContent.push({ type: "input_text", text: "أخرج النتيجة النهائية في JSON صالح (JSON object) بالمفاتيح المطلوبة فقط." });
 
     const instructions = `أنت مساعد بحث وتحليل ضريبي مصري داخل TaxOS. حلل المصدر المقدم فقط ولا تخترع نصوص مواد أو أرقام قرارات أو تواريخ أو نسب. اكتب بالعربية المهنية الواضحة. افصل بين ما ينص عليه المستند صراحة وما تستنتجه. إذا كان النص غير كافٍ أو غير واضح فاذكر ذلك. لا تقدم رأيًا نهائيًا ملزمًا ولا تفترض أن النص ما زال ساريًا دون دليل من المصدر. أخرج JSON صالحًا فقط بالمفاتيح: document_overview (ملخص موجز)، key_provisions (مصفوفة أحكام رئيسية مع reference إن وجد)، effective_dates (مصفوفة تواريخ وأثرها)، taxpayer_impacts (مصفوفة آثار عملية)، required_actions (مصفوفة إجراءات)، risks_and_ambiguities (مصفوفة نقاط تحتاج تحقق)، source_limitations (مصفوفة حدود التحليل)، confidence (low|medium|high)، human_review_required (true). لا تستنتج أرقام مواد غير موجودة.`;
