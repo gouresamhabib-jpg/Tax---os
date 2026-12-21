@@ -18,13 +18,11 @@ function getKey(name: string, legacyName?: string): string {
   return legacyName ? Deno.env.get(legacyName) ?? "" : "";
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunkSize, bytes.length)));
-  }
-  return btoa(binary);
+function errorMessage(status: number): string {
+  if (status === 401 || status === 403) return "Cloudflare Workers AI token is invalid or does not have Workers AI permission.";
+  if (status === 429) return "Cloudflare Workers AI free daily quota or rate limit has been reached. Please try again after the quota resets.";
+  if (status === 413) return "The document is too large for the AI provider.";
+  return "Cloudflare Workers AI request failed.";
 }
 
 Deno.serve(async (req: Request) => {
@@ -32,15 +30,20 @@ Deno.serve(async (req: Request) => {
   const headers = { ...cors, "Content-Type": "application/json" };
   try {
     if (req.method !== "POST") return Response.json({ error: "POST required" }, { status: 405, headers });
+
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
     const anonKey = getKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON_KEY");
     const serviceKey = getKey("SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY");
-    const openAiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
+    const cloudflareAccountId = Deno.env.get("CLOUDFLARE_ACCOUNT_ID") ?? "";
+    const cloudflareToken = Deno.env.get("CLOUDFLARE_API_TOKEN") ?? "";
     if (!supabaseUrl || !anonKey || !serviceKey) {
       return Response.json({ error: "Supabase server configuration is incomplete" }, { status: 500, headers });
     }
-    if (!openAiKey) {
-      return Response.json({ error: "OPENAI_API_KEY is not configured in Supabase Edge Function secrets" }, { status: 503, headers });
+    if (!cloudflareAccountId || !cloudflareToken) {
+      return Response.json({
+        error: "Cloudflare Workers AI is not configured. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to Supabase Edge Function secrets.",
+        provider: "cloudflare_workers_ai",
+      }, { status: 503, headers });
     }
 
     const authHeader = req.headers.get("Authorization") ?? "";
@@ -71,72 +74,96 @@ Deno.serve(async (req: Request) => {
       .eq("firm_id", firmId).eq("id", documentId).single();
     if (docError || !doc) return Response.json({ error: "Document not found" }, { status: 404, headers });
 
-    const model = Deno.env.get("OPENAI_MODEL") || "gpt-4.1-mini";
-    let inputContent: Record<string, unknown>[];
-    if (doc.extracted_text?.trim()) {
-      inputContent = [{ type: "input_text", text: `بيانات المستند: ${JSON.stringify({
-        title: doc.title, document_type: doc.document_type, document_number: doc.document_number,
-        document_year: doc.document_year, issuing_authority: doc.issuing_authority,
-        issued_at: doc.issued_at, legal_status: doc.legal_status, source_url: doc.source_url,
-      })}\n\nالنص المستخرج:\n${doc.extracted_text.slice(0, 100000)}` }];
-    } else {
+    const model = Deno.env.get("CLOUDFLARE_AI_MODEL") || "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+    const metadata = {
+      title: doc.title, document_type: doc.document_type, document_number: doc.document_number,
+      document_year: doc.document_year, issuing_authority: doc.issuing_authority,
+      issued_at: doc.issued_at, legal_status: doc.legal_status, source_url: doc.source_url,
+    };
+
+    let extractedText = typeof doc.extracted_text === "string" ? doc.extracted_text.trim() : "";
+    if (!extractedText) {
       if (!doc.storage_path || !doc.storage_path.toLowerCase().endsWith(".pdf")) {
         return Response.json({ error: "No extracted text or supported PDF source is available" }, { status: 422, headers });
       }
       const { data: file, error: fileError } = await admin.storage.from("tax-legal-sources").download(doc.storage_path);
       if (fileError || !file) throw new Error("The stored PDF could not be downloaded");
       if (file.size > 15 * 1024 * 1024) return Response.json({ error: "PDF exceeds the 15 MB AI analysis limit" }, { status: 413, headers });
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      inputContent = [
-        { type: "input_text", text: `حلل المستند القانوني المرفق. بياناته: ${JSON.stringify({
-          title: doc.title, document_type: doc.document_type, document_number: doc.document_number,
-          document_year: doc.document_year, issuing_authority: doc.issuing_authority,
-          issued_at: doc.issued_at, legal_status: doc.legal_status, source_url: doc.source_url,
-        })}` },
-        { type: "input_file", filename: "tax-source.pdf", file_data: `data:application/pdf;base64,${toBase64(bytes)}` },
-      ];
+
+      const form = new FormData();
+      form.append("files", file, "tax-source.pdf");
+      form.append("conversionOptions", JSON.stringify({ output: { format: "text" }, pdf: { metadata: false } }));
+      const conversionResponse = await fetch(
+        \`https://api.cloudflare.com/client/v4/accounts/\${cloudflareAccountId}/ai/tomarkdown\`,
+        { method: "POST", headers: { Authorization: \`Bearer \${cloudflareToken}\` }, body: form, signal: AbortSignal.timeout(120000) },
+      );
+      const conversionBody = await conversionResponse.json().catch(() => ({}));
+      if (!conversionResponse.ok || conversionBody?.success !== true) {
+        console.error("Cloudflare PDF conversion failed", conversionResponse.status);
+        return Response.json({
+          error: errorMessage(conversionResponse.status),
+          provider_status: conversionResponse.status,
+          stage: "document_conversion",
+        }, { status: conversionResponse.status === 429 ? 429 : 502, headers });
+      }
+      const converted = conversionBody?.result?.[0];
+      if (converted?.format !== "text" && converted?.format !== "markdown") {
+        return Response.json({ error: converted?.error || "Cloudflare could not extract readable text from this PDF." }, { status: 422, headers });
+      }
+      extractedText = String(converted.data ?? "").trim();
     }
 
-    // The Responses API requires the word JSON in the user message when json_object is selected.
-    // Keep this instruction in the user input for both text-based and file-based analysis.
-    inputContent.push({ type: "input_text", text: "أخرج النتيجة النهائية في JSON صالح (JSON object) بالمفاتيح المطلوبة فقط." });
+    if (!extractedText) return Response.json({ error: "No readable text was extracted from this document." }, { status: 422, headers });
 
-    const instructions = `أنت مساعد بحث وتحليل ضريبي مصري داخل TaxOS. حلل المصدر المقدم فقط ولا تخترع نصوص مواد أو أرقام قرارات أو تواريخ أو نسب. اكتب بالعربية المهنية الواضحة. افصل بين ما ينص عليه المستند صراحة وما تستنتجه. إذا كان النص غير كافٍ أو غير واضح فاذكر ذلك. لا تقدم رأيًا نهائيًا ملزمًا ولا تفترض أن النص ما زال ساريًا دون دليل من المصدر. أخرج JSON صالحًا فقط بالمفاتيح: document_overview (ملخص موجز)، key_provisions (مصفوفة أحكام رئيسية مع reference إن وجد)، effective_dates (مصفوفة تواريخ وأثرها)، taxpayer_impacts (مصفوفة آثار عملية)، required_actions (مصفوفة إجراءات)، risks_and_ambiguities (مصفوفة نقاط تحتاج تحقق)، source_limitations (مصفوفة حدود التحليل)، confidence (low|medium|high)، human_review_required (true). لا تستنتج أرقام مواد غير موجودة.`;
+    const systemPrompt = \`أنت مساعد بحث وتحليل ضريبي مصري داخل TaxOS. حلل المصدر المقدم فقط ولا تخترع نصوص مواد أو أرقام قرارات أو تواريخ أو نسب. اكتب بالعربية المهنية الواضحة. افصل بين ما ينص عليه المستند صراحة وما تستنتجه. إذا كان النص غير كافٍ أو غير واضح فاذكر ذلك. لا تقدم رأيًا نهائيًا ملزمًا ولا تفترض أن النص ما زال ساريًا دون دليل من المصدر. أخرج JSON صالحًا فقط بالمفاتيح: document_overview (ملخص موجز)، key_provisions (مصفوفة أحكام رئيسية مع reference إن وجد)، effective_dates (مصفوفة تواريخ وأثرها)، taxpayer_impacts (مصفوفة آثار عملية)، required_actions (مصفوفة إجراءات)، risks_and_ambiguities (مصفوفة نقاط تحتاج تحقق)، source_limitations (مصفوفة حدود التحليل)، confidence (low|medium|high)، human_review_required (true). لا تستنتج أرقام مواد غير موجودة.\`;
 
-    const aiResponse = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${openAiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        instructions,
-        input: [{ role: "user", content: inputContent }],
-        text: { format: { type: "json_object" } },
-        max_output_tokens: 6000,
-      }),
-      signal: AbortSignal.timeout(120000),
-    });
+    const userPrompt = \`حلل المستند التالي وأخرج النتيجة النهائية في JSON object صالح فقط.\nبيانات المستند: \${JSON.stringify(metadata)}\n\nالنص المستخرج من المستند:\n\${extractedText.slice(0, 70000)}\`;
+    const aiResponse = await fetch(
+      \`https://api.cloudflare.com/client/v4/accounts/\${cloudflareAccountId}/ai/v1/chat/completions\`,
+      {
+        method: "POST",
+        headers: { Authorization: \`Bearer \${cloudflareToken}\`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+          response_format: { type: "json_object" },
+          max_tokens: 6000,
+          temperature: 0.1,
+        }),
+        signal: AbortSignal.timeout(120000),
+      },
+    );
     const aiBody = await aiResponse.json().catch(() => ({}));
     if (!aiResponse.ok) {
-      console.error("OpenAI response error", aiResponse.status, aiBody?.error?.type ?? "unknown");
-      return Response.json({ error: "AI provider request failed", provider_status: aiResponse.status }, { status: 502, headers });
+      console.error("Cloudflare Workers AI request failed", aiResponse.status, aiBody?.errors?.[0]?.code ?? "unknown");
+      return Response.json({
+        error: errorMessage(aiResponse.status),
+        provider_status: aiResponse.status,
+        provider: "cloudflare_workers_ai",
+      }, { status: aiResponse.status === 429 ? 429 : 502, headers });
     }
-    const outputText = (aiBody.output ?? []).flatMap((item: any) => item.content ?? [])
-      .filter((part: any) => part.type === "output_text").map((part: any) => part.text).join("\n");
-    if (!outputText) throw new Error("AI provider returned no analysis text");
+
+    const outputText = aiBody?.choices?.[0]?.message?.content;
+    if (typeof outputText !== "string" || !outputText.trim()) {
+      throw new Error("Cloudflare Workers AI returned no analysis text");
+    }
     let analysis: Record<string, unknown>;
     try { analysis = JSON.parse(outputText); }
-    catch { throw new Error("AI provider returned an invalid structured response"); }
+    catch { throw new Error("Cloudflare Workers AI returned an invalid JSON response"); }
     analysis.human_review_required = true;
 
     const { data: saved, error: saveError } = await admin.from("tax_ai_document_analyses").insert({
       firm_id: firmId, document_id: documentId, requested_by: auth.user.id,
-      provider: "openai", model, status: "completed", result: analysis,
+      provider: "cloudflare_workers_ai", model, status: "completed", result: analysis,
     }).select("id,created_at,model,status").single();
     if (saveError) throw saveError;
 
     return Response.json({
       success: true, analysis_id: saved.id, created_at: saved.created_at,
-      model: saved.model, status: saved.status, analysis,
+      model: saved.model, provider: "cloudflare_workers_ai", status: saved.status, analysis,
       notice: "تحليل مساعد مولّد بالذكاء الاصطناعي، ويستلزم مراجعة بشرية قبل الاعتماد.",
     }, { headers });
   } catch (error) {
