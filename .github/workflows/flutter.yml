@@ -117,3 +117,4 @@ jobs:
           deno check "Tax - OS/supabase/functions/tax-source-discovery/index.ts"
           deno check "Tax - OS/supabase/functions/tax-source-import/index.ts"
           deno check "Tax - OS/supabase/functions/tax-document-extract/index.ts"
+          deno check "Tax - OS/supabase/functions/tax-ai-document-analyze/index.ts"
