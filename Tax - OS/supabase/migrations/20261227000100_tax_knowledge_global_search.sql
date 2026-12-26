@@ -32,8 +32,9 @@ $function$;
 create index if not exists tax_appeal_cases_search_idx
 on taxos_prototype.tax_appeal_cases
 using gin (
-  to_tsvector(
-    'simple'::regconfig,
+  (
+    to_tsvector(
+      'simple'::regconfig,
     coalesce(title, '') || ' ' ||
     coalesce(tax_type, '') || ' ' ||
     coalesce(tax_office, '') || ' ' ||
@@ -46,7 +47,8 @@ using gin (
     coalesce(appeal_memo, '') || ' ' ||
     coalesce(dispute_subject, '') || ' ' ||
     coalesce(decision_authority, '')
-  ) || taxos_prototype.tax_keywords_to_tsvector(keywords)
+    ) || taxos_prototype.tax_keywords_to_tsvector(keywords)
+  )
 );
 
 create index if not exists tax_knowledge_documents_global_search_idx
