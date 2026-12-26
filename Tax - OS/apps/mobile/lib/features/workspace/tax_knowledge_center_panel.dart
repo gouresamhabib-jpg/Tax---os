@@ -90,7 +90,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           .select('id, parent_id, code, name_ar, name_en, sort_order')
           .eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order');
       final documents = await _db.from('tax_knowledge_documents')
-          .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, storage_path, summary, verification_status, created_at')
+          .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, storage_path, summary, extracted_text, verification_status, created_at')
           .eq('firm_id', widget.firmId)
           .order('document_year', ascending: false);
       final domainLinks = documents.isEmpty
@@ -335,6 +335,38 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                     label: Text(tr('فتح الملف المرفق','Open attached PDF')),
                   )),
                 if ((document['summary'] ?? '').toString().isNotEmpty) _detail(tr('ملخص','Summary'), document['summary'].toString()),
+                if ((document['extracted_text'] ?? '').toString().trim().isNotEmpty)
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 12),
+                    title: Text(tr('النص المستخرج من الملف','Extracted document text')),
+                    subtitle: Text(tr(
+                      '${(document['extracted_text'] as String).length} حرف — اضغط لعرض النص ونسخه',
+                      '${(document['extracted_text'] as String).length} characters — expand to view and copy',
+                    )),
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        constraints: const BoxConstraints(maxHeight: 420),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: SingleChildScrollView(
+                          child: SelectableText(document['extracted_text'].toString()),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      tr('لم يتم حفظ نص مستخرج لهذا المستند بعد.','No extracted text is saved for this document yet.'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
                 if (analyzing)
                   Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(children: [
                     const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
