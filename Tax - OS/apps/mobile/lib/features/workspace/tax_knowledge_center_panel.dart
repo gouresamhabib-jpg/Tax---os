@@ -163,7 +163,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       .replaceAll('ئ', 'ي')
       .replaceAll('ة', 'ه')
       .replaceAll(RegExp(r'[ًٌٍَُِّْـ]'), '')
-      .replaceAll(RegExp(r'\\s+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
   List<Map<String, dynamic>> get _globalSearchResults {
