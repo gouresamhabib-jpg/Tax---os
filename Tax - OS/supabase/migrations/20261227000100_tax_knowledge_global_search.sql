@@ -18,9 +18,8 @@ using gin (
     coalesce(outcome, '') || ' ' ||
     coalesce(appeal_memo, '') || ' ' ||
     coalesce(dispute_subject, '') || ' ' ||
-    coalesce(decision_authority, '') || ' ' ||
-    coalesce(array_to_string(keywords, ' '), '')
-  )
+    coalesce(decision_authority, '')
+  ) || array_to_tsvector(coalesce(keywords, ARRAY[]::text[]))
 );
 
 create index if not exists tax_knowledge_documents_global_search_idx
@@ -236,8 +235,8 @@ as $function$
           coalesce(c.appeal_memo, '') || ' ' ||
           coalesce(c.dispute_subject, '') || ' ' ||
           coalesce(c.decision_authority, '') || ' ' ||
-          coalesce(array_to_string(c.keywords, ' '), '')
-        ),
+          ''
+        ) || array_to_tsvector(coalesce(c.keywords, ARRAY[]::text[])),
         si.query
       ) as relevance,
       c.case_date as source_date
@@ -245,7 +244,7 @@ as $function$
     cross join search_input si
     where c.firm_id = p_firm_id
       and si.query is not null
-      and to_tsvector(
+      and (to_tsvector(
         'simple'::regconfig,
         coalesce(c.title, '') || ' ' ||
         coalesce(c.tax_type, '') || ' ' ||
@@ -259,8 +258,8 @@ as $function$
         coalesce(c.appeal_memo, '') || ' ' ||
         coalesce(c.dispute_subject, '') || ' ' ||
         coalesce(c.decision_authority, '') || ' ' ||
-        coalesce(array_to_string(c.keywords, ' '), '')
-      ) @@ si.query
+        ''
+      ) || array_to_tsvector(coalesce(c.keywords, ARRAY[]::text[]))) @@ si.query
   ),
   all_results as (
     select * from document_results
