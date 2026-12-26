@@ -44,6 +44,9 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   Timer? _searchDebounce;
   bool _serverSearchReady = false;
   bool _serverSearchLoading = false;
+  bool _serverSearchLoadingMore = false;
+  bool _serverSearchHasMore = false;
+  int _serverSearchOffset = 0;
   String? _serverSearchError;
   final _memoFacts = TextEditingController();
   final _memoIssue = TextEditingController();
@@ -93,9 +96,30 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       _serverSearchReady = false;
       _serverSearchError = null;
       _serverSearchLoading = value.trim().isNotEmpty;
+      _serverSearchLoadingMore = false;
+      _serverSearchHasMore = false;
+      _serverSearchOffset = 0;
     });
     if (value.trim().isEmpty) return;
     _searchDebounce = Timer(const Duration(milliseconds: 350), _runGlobalSearch);
+  }
+
+  static const int _searchPageSize = 100;
+
+  List<Map<String, dynamic>> _mapGlobalSearchRows(List rows) {
+    return rows.map((row) {
+      final item = Map<String, dynamic>.from(row as Map);
+      final kind = item['source_kind']?.toString() ?? 'document';
+      return <String, dynamic>{
+        'kind': kind == 'appeal' ? 'appeal' : 'document',
+        'sourceKind': kind,
+        'sourceId': item['source_id'],
+        'id': kind == 'article' ? item['parent_id'] : item['source_id'],
+        'title': item['title'],
+        'reference': item['reference_text'],
+        'snippet': item['snippet'],
+      };
+    }).toList();
   }
 
   Future<void> _runGlobalSearch() async {
@@ -105,26 +129,18 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       final response = await _db.rpc('search_tax_knowledge', params: {
         'p_firm_id': widget.firmId,
         'p_query': query,
-        'p_limit': 100,
+        'p_limit': _searchPageSize,
         'p_offset': 0,
       });
       if (!mounted || query != _search.text.trim()) return;
       final rows = List<Map<String, dynamic>>.from(response as List);
       setState(() {
-        _serverSearchResults = rows.map((row) {
-          final kind = row['source_kind']?.toString() ?? 'document';
-          return <String, dynamic>{
-            'kind': kind == 'appeal' ? 'appeal' : 'document',
-            'sourceKind': kind,
-            'sourceId': row['source_id'],
-            'id': kind == 'article' ? row['parent_id'] : row['source_id'],
-            'title': row['title'],
-            'reference': row['reference_text'],
-            'snippet': row['snippet'],
-          };
-        }).toList();
+        _serverSearchResults = _mapGlobalSearchRows(rows);
+        _serverSearchOffset = rows.length;
+        _serverSearchHasMore = rows.length == _searchPageSize;
         _serverSearchReady = true;
         _serverSearchLoading = false;
+        _serverSearchLoadingMore = false;
         _serverSearchError = null;
       });
     } catch (e) {
@@ -132,6 +148,38 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       setState(() {
         _serverSearchReady = false;
         _serverSearchLoading = false;
+        _serverSearchLoadingMore = false;
+        _serverSearchHasMore = false;
+        _serverSearchError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _loadMoreGlobalSearchResults() async {
+    if (!_serverSearchHasMore || _serverSearchLoadingMore) return;
+    final query = _search.text.trim();
+    if (query.isEmpty || !mounted) return;
+    setState(() => _serverSearchLoadingMore = true);
+    try {
+      final response = await _db.rpc('search_tax_knowledge', params: {
+        'p_firm_id': widget.firmId,
+        'p_query': query,
+        'p_limit': _searchPageSize,
+        'p_offset': _serverSearchOffset,
+      });
+      if (!mounted || query != _search.text.trim()) return;
+      final rows = List<Map<String, dynamic>>.from(response as List);
+      setState(() {
+        _serverSearchResults = [..._serverSearchResults, ..._mapGlobalSearchRows(rows)];
+        _serverSearchOffset += rows.length;
+        _serverSearchHasMore = rows.length == _searchPageSize;
+        _serverSearchLoadingMore = false;
+        _serverSearchError = null;
+      });
+    } catch (e) {
+      if (!mounted || query != _search.text.trim()) return;
+      setState(() {
+        _serverSearchLoadingMore = false;
         _serverSearchError = e.toString();
       });
     }
@@ -398,6 +446,17 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
               );
             },
           )),
+        if (_serverSearchReady && _serverSearchHasMore)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: TextButton.icon(
+              onPressed: _serverSearchLoadingMore ? null : _loadMoreGlobalSearchResults,
+              icon: _serverSearchLoadingMore
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.expand_more),
+              label: Text(tr('تحميل نتائج إضافية','Load more results')),
+            ),
+          ),
       ]),
     );
   }
@@ -1166,7 +1225,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             prefixIcon: const Icon(Icons.search),
             hintText: tr('ابحث في النص الكامل للقوانين والتعليمات والطعون والمراجع...','Search full text across laws, instructions, appeals and references...'),
             border: const OutlineInputBorder(),
-            suffixIcon: IconButton(onPressed: () { _search.clear(); setState(() {}); }, icon: const Icon(Icons.clear)),
+            suffixIcon: IconButton(onPressed: () { _search.clear(); _onSearchChanged(''); }, icon: const Icon(Icons.clear)),
           ),
         ),
         if (_search.text.trim().isNotEmpty) Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
