@@ -169,10 +169,28 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   String _searchSnippet(String value) {
     final query = _search.text.trim().toLowerCase();
     final index = query.isEmpty ? -1 : value.toLowerCase().indexOf(query);
-    final start = index < 0 ? 0 : (index - 120).clamp(0, value.length);
-    final end = (start + 360).clamp(0, value.length);
+    final start = index < 0 ? 0 : (index - 120).clamp(0, value.length).toInt();
+    final end = (start + 360).clamp(0, value.length).toInt();
     final excerpt = value.substring(start, end);
     return '${start > 0 ? '…' : ''}$excerpt${end < value.length ? '…' : ''}';
+  }
+
+  bool _isElectronicInvoiceDocument(Map<String, dynamic> doc) {
+    final documentId = doc['id'];
+    final linkedDomainIds = _domainLinks
+        .where((link) => link['document_id'] == documentId)
+        .map((link) => link['domain_id'])
+        .toSet();
+    final hasElectronicDomain = _domains.any((domain) =>
+        linkedDomainIds.contains(domain['id']) &&
+        const {'e_invoice', 'e_receipt', 'electronic_invoice_receipt'}
+            .contains(domain['code']));
+    final title = _normalizeSearch(doc['title']?.toString() ?? '');
+    final explicitElectronicTitle = title.contains('الفاتوره الالكترونيه') ||
+        title.contains('الايصال الالكتروني') ||
+        title.contains('منظومه الفاتوره') ||
+        title.contains('منظومه الايصال');
+    return hasElectronicDomain || explicitElectronicTitle;
   }
 
   List<Map<String, dynamic>> get _globalSearchResults {
@@ -180,6 +198,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     if (query.isEmpty) return [];
     final results = <Map<String, dynamic>>[];
     for (final doc in _documents) {
+      if (_isElectronicInvoiceDocument(doc)) continue;
       final linkedArticles = _articles.where((a) => a['document_id'] == doc['id']);
       final articleText = linkedArticles.map((a) => [
         a['article_number'], a['article_title'], a['article_text'], a['version_label'],
