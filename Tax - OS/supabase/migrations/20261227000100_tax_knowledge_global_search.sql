@@ -276,7 +276,7 @@ as $function$
     r.relevance,
     r.source_date
   from all_results r
-  order by r.relevance desc, r.source_date desc nulls last, r.title
+  order by r.relevance desc, r.source_date desc nulls last, r.title, r.source_kind, r.source_id
   limit greatest(1, least(coalesce(p_limit, 50), 100))
   offset greatest(coalesce(p_offset, 0), 0);
 $function$;
