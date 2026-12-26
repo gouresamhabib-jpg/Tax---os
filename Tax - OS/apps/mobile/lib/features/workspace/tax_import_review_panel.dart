@@ -231,8 +231,8 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
       }
       if (!done) {
         throw Exception(tr(
-          'تم إيقاف المعالجة بعد عدد كبير من الدفعات. اضغط استخراج النص مرة أخرى لاستكمالها.',
-          'Processing paused after many batches. Select Extract text again to resume.',
+          'تعذر إكمال الاستخراج الأولي؛ سيحاول محرك التحليل استخراج النص تلقائيًا من الملف الأصلي.',
+          'Initial text extraction could not finish; the analysis engine will retry extraction from the original file automatically.',
         ));
       }
       await _load();
