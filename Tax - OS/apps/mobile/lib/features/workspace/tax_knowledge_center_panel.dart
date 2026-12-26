@@ -166,6 +166,15 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
+  String _searchSnippet(String value) {
+    final query = _search.text.trim().toLowerCase();
+    final index = query.isEmpty ? -1 : value.toLowerCase().indexOf(query);
+    final start = index < 0 ? 0 : (index - 120).clamp(0, value.length);
+    final end = (start + 360).clamp(0, value.length);
+    final excerpt = value.substring(start, end);
+    return '${start > 0 ? '…' : ''}$excerpt${end < value.length ? '…' : ''}';
+  }
+
   List<Map<String, dynamic>> get _globalSearchResults {
     final query = _normalizeSearch(_search.text);
     if (query.isEmpty) return [];
@@ -188,7 +197,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             if (doc['document_year'] != null) 'سنة ${doc['document_year']}',
             if ((doc['issuing_authority'] ?? '').toString().isNotEmpty) doc['issuing_authority'],
           ].join(' • '),
-          'snippet': sourceText.length > 360 ? '${sourceText.substring(0, 360)}…' : sourceText,
+          'snippet': _searchSnippet(sourceText),
           'document': doc,
         });
       }
@@ -215,8 +224,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             if (appealCase['case_date'] != null) appealCase['case_date'],
             if (appealCase['outcome'] != null) appealCase['outcome'],
           ].whereType<Object>().join(' • '),
-          'snippet': sourceText.isEmpty ? 'تطابق في بيانات الحالة أو الكلمات المفتاحية.' :
-              (sourceText.length > 360 ? '${sourceText.substring(0, 360)}…' : sourceText),
+          'snippet': sourceText.isEmpty ? 'تطابق في بيانات الحالة أو الكلمات المفتاحية.' : _searchSnippet(sourceText),
           'case': appealCase,
         });
       }
