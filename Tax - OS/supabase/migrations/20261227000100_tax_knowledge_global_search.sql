@@ -234,8 +234,7 @@ as $function$
           coalesce(c.outcome, '') || ' ' ||
           coalesce(c.appeal_memo, '') || ' ' ||
           coalesce(c.dispute_subject, '') || ' ' ||
-          coalesce(c.decision_authority, '') || ' ' ||
-          ''
+          coalesce(c.decision_authority, '')
         ) || array_to_tsvector(coalesce(c.keywords, ARRAY[]::text[])),
         si.query
       ) as relevance,
@@ -257,8 +256,7 @@ as $function$
         coalesce(c.outcome, '') || ' ' ||
         coalesce(c.appeal_memo, '') || ' ' ||
         coalesce(c.dispute_subject, '') || ' ' ||
-        coalesce(c.decision_authority, '') || ' ' ||
-        ''
+        coalesce(c.decision_authority, '')
       ) || array_to_tsvector(coalesce(c.keywords, ARRAY[]::text[]))) @@ si.query
   ),
   all_results as (
