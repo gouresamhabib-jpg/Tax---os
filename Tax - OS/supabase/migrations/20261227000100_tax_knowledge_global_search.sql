@@ -2,6 +2,33 @@
 -- article records, and prior appeal cases.
 -- The function is SECURITY INVOKER: table RLS policies remain authoritative.
 
+-- Convert keyword arrays to a tokenized vector without relying on
+-- array_to_string(), which is STABLE and cannot appear in a GIN expression.
+create or replace function taxos_prototype.tax_keywords_to_tsvector(p_keywords text[])
+returns tsvector
+language plpgsql
+immutable
+parallel safe
+set search_path = pg_catalog
+as $function$
+declare
+  v_result tsvector := ''::tsvector;
+  v_keyword text;
+begin
+  if p_keywords is null then
+    return v_result;
+  end if;
+
+  foreach v_keyword in array p_keywords loop
+    if nullif(btrim(v_keyword), '') is not null then
+      v_result := v_result || to_tsvector('simple'::regconfig, v_keyword);
+    end if;
+  end loop;
+
+  return v_result;
+end;
+$function$;
+
 create index if not exists tax_appeal_cases_search_idx
 on taxos_prototype.tax_appeal_cases
 using gin (
@@ -19,7 +46,7 @@ using gin (
     coalesce(appeal_memo, '') || ' ' ||
     coalesce(dispute_subject, '') || ' ' ||
     coalesce(decision_authority, '')
-  ) || array_to_tsvector(coalesce(keywords, ARRAY[]::text[]))
+  ) || taxos_prototype.tax_keywords_to_tsvector(keywords)
 );
 
 create index if not exists tax_knowledge_documents_global_search_idx
@@ -235,7 +262,7 @@ as $function$
           coalesce(c.appeal_memo, '') || ' ' ||
           coalesce(c.dispute_subject, '') || ' ' ||
           coalesce(c.decision_authority, '')
-        ) || array_to_tsvector(coalesce(c.keywords, ARRAY[]::text[])),
+        ) || taxos_prototype.tax_keywords_to_tsvector(c.keywords),
         si.query
       ) as relevance,
       c.case_date as source_date
@@ -257,7 +284,7 @@ as $function$
         coalesce(c.appeal_memo, '') || ' ' ||
         coalesce(c.dispute_subject, '') || ' ' ||
         coalesce(c.decision_authority, '')
-      ) || array_to_tsvector(coalesce(c.keywords, ARRAY[]::text[]))) @@ si.query
+      ) || taxos_prototype.tax_keywords_to_tsvector(c.keywords)) @@ si.query
   ),
   all_results as (
     select * from document_results
@@ -280,6 +307,10 @@ as $function$
   limit greatest(1, least(coalesce(p_limit, 50), 100))
   offset greatest(coalesce(p_offset, 0), 0);
 $function$;
+
+revoke all on function taxos_prototype.tax_keywords_to_tsvector(text[]) from public;
+revoke all on function taxos_prototype.tax_keywords_to_tsvector(text[]) from anon;
+grant execute on function taxos_prototype.tax_keywords_to_tsvector(text[]) to authenticated;
 
 revoke all on function taxos_prototype.search_tax_knowledge(uuid, text, integer, integer) from public;
 revoke all on function taxos_prototype.search_tax_knowledge(uuid, text, integer, integer) from anon;
