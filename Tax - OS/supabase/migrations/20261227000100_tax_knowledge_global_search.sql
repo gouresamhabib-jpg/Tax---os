@@ -23,6 +23,20 @@ using gin (
   )
 );
 
+create index if not exists tax_knowledge_documents_global_search_idx
+on taxos_prototype.tax_knowledge_documents
+using gin (
+  to_tsvector(
+    'simple'::regconfig,
+    coalesce(title, '') || ' ' ||
+    coalesce(document_number, '') || ' ' ||
+    coalesce(document_year::text, '') || ' ' ||
+    coalesce(issuing_authority, '') || ' ' ||
+    coalesce(extracted_text, '') || ' ' ||
+    coalesce(summary, '')
+  )
+);
+
 create or replace function taxos_prototype.search_tax_knowledge(
   p_firm_id uuid,
   p_query text,
@@ -69,6 +83,9 @@ as $function$
         to_tsvector(
           'simple'::regconfig,
           coalesce(d.title, '') || ' ' ||
+          coalesce(d.document_number, '') || ' ' ||
+          coalesce(d.document_year::text, '') || ' ' ||
+          coalesce(d.issuing_authority, '') || ' ' ||
           coalesce(d.extracted_text, '') || ' ' ||
           coalesce(d.summary, '')
         ),
@@ -82,6 +99,9 @@ as $function$
       and to_tsvector(
         'simple'::regconfig,
         coalesce(d.title, '') || ' ' ||
+        coalesce(d.document_number, '') || ' ' ||
+        coalesce(d.document_year::text, '') || ' ' ||
+        coalesce(d.issuing_authority, '') || ' ' ||
         coalesce(d.extracted_text, '') || ' ' ||
         coalesce(d.summary, '')
       ) @@ si.query
