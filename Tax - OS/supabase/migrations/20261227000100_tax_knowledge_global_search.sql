@@ -37,6 +37,17 @@ using gin (
   )
 );
 
+create index if not exists tax_knowledge_articles_global_search_idx
+on taxos_prototype.tax_knowledge_articles
+using gin (
+  to_tsvector(
+    'simple'::regconfig,
+    coalesce(article_number, '') || ' ' ||
+    coalesce(article_title, '') || ' ' ||
+    coalesce(article_text, '')
+  )
+);
+
 create or replace function taxos_prototype.search_tax_knowledge(
   p_firm_id uuid,
   p_query text,
@@ -119,6 +130,9 @@ as $function$
       and lower(d.title) not like '%الفاتوره الالكترونيه%'
       and lower(d.title) not like '%الإيصال الإلكتروني%'
       and lower(d.title) not like '%الايصال الالكتروني%'
+      and lower(d.title) not like '%فاتوره الكترونيه%'
+      and lower(d.title) not like '%فاتورة الكترونية%'
+      and lower(d.title) not like '%ايصال الكتروني%'
   ),
   article_results as (
     select
@@ -168,6 +182,13 @@ as $function$
           and dd.document_id = d.id
           and kd.code in ('e_invoice', 'e_receipt', 'electronic_invoice_receipt')
       )
+      and lower(d.title) not like '%الفاتورة الإلكترونية%'
+      and lower(d.title) not like '%الفاتوره الالكترونيه%'
+      and lower(d.title) not like '%الإيصال الإلكتروني%'
+      and lower(d.title) not like '%الايصال الالكتروني%'
+      and lower(d.title) not like '%فاتوره الكترونيه%'
+      and lower(d.title) not like '%فاتورة الكترونية%'
+      and lower(d.title) not like '%ايصال الكتروني%'
   ),
   appeal_results as (
     select
