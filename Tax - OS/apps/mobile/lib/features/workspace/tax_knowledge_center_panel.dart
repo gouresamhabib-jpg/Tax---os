@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -39,6 +40,11 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   String? _selectedDomainId;
   List<Map<String, dynamic>> _articles = [];
   List<Map<String, dynamic>> _appealCases = [];
+  List<Map<String, dynamic>> _serverSearchResults = [];
+  Timer? _searchDebounce;
+  bool _serverSearchReady = false;
+  bool _serverSearchLoading = false;
+  String? _serverSearchError;
   final _memoFacts = TextEditingController();
   final _memoIssue = TextEditingController();
   final _memoRelief = TextEditingController();
@@ -72,11 +78,92 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _search.dispose();
     _memoFacts.dispose();
     _memoIssue.dispose();
     _memoRelief.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    setState(() {
+      _serverSearchResults = [];
+      _serverSearchReady = false;
+      _serverSearchError = null;
+      _serverSearchLoading = value.trim().isNotEmpty;
+    });
+    if (value.trim().isEmpty) return;
+    _searchDebounce = Timer(const Duration(milliseconds: 350), _runGlobalSearch);
+  }
+
+  Future<void> _runGlobalSearch() async {
+    final query = _search.text.trim();
+    if (query.isEmpty || !mounted) return;
+    try {
+      final response = await _db.rpc('search_tax_knowledge', params: {
+        'p_firm_id': widget.firmId,
+        'p_query': query,
+        'p_limit': 100,
+        'p_offset': 0,
+      });
+      if (!mounted || query != _search.text.trim()) return;
+      final rows = List<Map<String, dynamic>>.from(response as List);
+      setState(() {
+        _serverSearchResults = rows.map((row) {
+          final kind = row['source_kind']?.toString() ?? 'document';
+          return <String, dynamic>{
+            'kind': kind == 'appeal' ? 'appeal' : 'document',
+            'sourceKind': kind,
+            'sourceId': row['source_id'],
+            'id': kind == 'article' ? row['parent_id'] : row['source_id'],
+            'title': row['title'],
+            'reference': row['reference_text'],
+            'snippet': row['snippet'],
+          };
+        }).toList();
+        _serverSearchReady = true;
+        _serverSearchLoading = false;
+        _serverSearchError = null;
+      });
+    } catch (e) {
+      if (!mounted || query != _search.text.trim()) return;
+      setState(() {
+        _serverSearchReady = false;
+        _serverSearchLoading = false;
+        _serverSearchError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _openGlobalSearchResult(Map<String, dynamic> result) async {
+    try {
+      if (result['kind'] == 'appeal') {
+        final appealCase = result['case'] is Map
+            ? Map<String, dynamic>.from(result['case'] as Map)
+            : Map<String, dynamic>.from(await _db.from('tax_appeal_cases')
+                .select('id, title, tax_type, tax_year, dispute_subject, decision_authority, tax_office, reference_number, case_date, facts, legal_basis, legal_articles, committee_decision, outcome, appeal_memo, keywords')
+                .eq('firm_id', widget.firmId)
+                .eq('id', result['sourceId'] ?? result['id'])
+                .single());
+        if (mounted) await _showAppealSearchResult(appealCase);
+        return;
+      }
+      final document = result['document'] is Map
+          ? Map<String, dynamic>.from(result['document'] as Map)
+          : Map<String, dynamic>.from(await _db.from('tax_knowledge_documents')
+              .select('*')
+              .eq('firm_id', widget.firmId)
+              .eq('id', result['id'])
+              .single());
+      if (mounted) await _showDocument(document);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('تعذر فتح المرجع: $e', 'Could not open reference: $e'))),
+      );
+    }
   }
 
   Future<void> _load() async {
@@ -194,6 +281,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   }
 
   List<Map<String, dynamic>> get _globalSearchResults {
+    if (_serverSearchReady) return _serverSearchResults;
     final query = _normalizeSearch(_search.text);
     if (query.isEmpty) return [];
     final results = <Map<String, dynamic>>[];
@@ -281,7 +369,14 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   Widget _buildGlobalSearchResults() {
     final results = _globalSearchResults;
     return Expanded(
-      child: results.isEmpty
+      child: Column(children: [
+        if (_serverSearchLoading) const LinearProgressIndicator(),
+        if (_serverSearchError != null)
+          Padding(padding: const EdgeInsets.all(8), child: Text(
+            tr('تعذر البحث المفهرس؛ نعرض النتائج المحلية المتاحة مؤقتاً.','Indexed search is unavailable; showing locally loaded results for now.'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          )),
+        Expanded(child: results.isEmpty
         ? Center(child: Text(tr('لا توجد نتائج مطابقة في النصوص والمراجع المتاحة.','No matching text or references were found.')))
         : ListView.separated(
             itemCount: results.length,
@@ -299,16 +394,11 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                   Text(result['snippet']?.toString() ?? '', maxLines: 3, overflow: TextOverflow.ellipsis),
                 ]),
                 trailing: Icon(isDocument ? Icons.open_in_new : Icons.chevron_left),
-                onTap: () {
-                  if (isDocument) {
-                    _showDocument(Map<String, dynamic>.from(result['document'] as Map));
-                  } else {
-                    _showAppealSearchResult(Map<String, dynamic>.from(result['case'] as Map));
-                  }
-                },
+                onTap: () => _openGlobalSearchResult(result),
               );
             },
-          ),
+          )),
+      ]),
     );
   }
 
@@ -963,12 +1053,12 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           const SizedBox(height: 10),
           TextField(
             controller: _search,
-            onChanged: (_) => setState(() {}),
+            onChanged: _onSearchChanged,
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
               hintText: tr('ابحث في كل النصوص والمراجع والطعون السابقة...','Search all texts, references and appeal precedents...'),
               border: const OutlineInputBorder(),
-              suffixIcon: IconButton(onPressed: () { _search.clear(); setState(() {}); }, icon: const Icon(Icons.clear)),
+              suffixIcon: IconButton(onPressed: () { _search.clear(); _onSearchChanged(''); }, icon: const Icon(Icons.clear)),
             ),
           ),
           const SizedBox(height: 8),
@@ -1071,7 +1161,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         const SizedBox(height: 10),
         TextField(
           controller: _search,
-          onChanged: (_) => setState(() {}),
+          onChanged: _onSearchChanged,
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search),
             hintText: tr('ابحث في النص الكامل للقوانين والتعليمات والطعون والمراجع...','Search full text across laws, instructions, appeals and references...'),
