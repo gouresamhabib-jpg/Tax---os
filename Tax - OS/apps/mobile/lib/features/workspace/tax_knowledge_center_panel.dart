@@ -38,6 +38,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   List<Map<String, dynamic>> _links = [];
   String? _selectedDomainId;
   List<Map<String, dynamic>> _articles = [];
+  List<Map<String, dynamic>> _appealCases = [];
   final _memoFacts = TextEditingController();
   final _memoIssue = TextEditingController();
   final _memoRelief = TextEditingController();
@@ -106,6 +107,11 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           : List<Map<String, dynamic>>.from(await _db.from('tax_knowledge_document_tax_types')
               .select('document_id, tax_type_id')
               .eq('firm_id', widget.firmId));
+      final appealCases = List<Map<String, dynamic>>.from(await _db.from('tax_appeal_cases')
+          .select('id, title, tax_type, tax_year, dispute_subject, decision_authority, tax_office, reference_number, case_date, facts, legal_basis, legal_articles, committee_decision, outcome, appeal_memo, keywords')
+          .eq('firm_id', widget.firmId)
+          .order('case_date', ascending: false, nullsFirst: false)
+          .limit(1000));
       if (!mounted) return;
       setState(() {
         _types = List<Map<String, dynamic>>.from(types);
@@ -114,6 +120,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         _documents = List<Map<String, dynamic>>.from(documents);
         _links = links;
         _articles = List<Map<String, dynamic>>.from(articles);
+        _appealCases = appealCases;
         _loading = false;
       });
     } catch (e) {
@@ -123,7 +130,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   }
 
   List<Map<String, dynamic>> get _visibleDocuments {
-    final q = _search.text.trim().toLowerCase();
+    final q = _normalizeSearch(_search.text);
     return _documents.where((doc) {
       final linked = _links.where((x) => x['document_id'] == doc['id']).map((x) => x['tax_type_id']).toSet();
       final typeMatches = _selectedTypeId == null || linked.contains(_selectedTypeId);
@@ -137,13 +144,145 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       final domainMatches = _selectedDomainId == null || docDomainIds.intersection(domainIds).isNotEmpty;
       final linkedArticles = _articles.where((a) => a['document_id'] == doc['id']);
       final articleText = linkedArticles.map((a) => [a['article_number'], a['article_title'], a['article_text'], a['version_label']].whereType<Object>().join(' ')).join(' ');
-      final haystack = [doc['title'], doc['document_number'], doc['document_year'], doc['issuing_authority'], doc['summary'], articleText]
-          .whereType<Object>().join(' ').toLowerCase();
+      final haystack = _normalizeSearch([
+        doc['title'], doc['document_number'], doc['document_year'], doc['issuing_authority'],
+        doc['summary'], doc['extracted_text'], articleText,
+      ].whereType<Object>().join(' '));
       final toolMatches = _activeTool != 'instructions' || const {'executive_instruction','circular','periodical_book','official_guidance'}.contains(doc['document_type']);
       final lawMatches = _activeTool != 'laws' || const {'law','executive_regulation','ministerial_decree'}.contains(doc['document_type']);
       final articleMatches = _activeTool != 'articles' || linkedArticles.isNotEmpty;
       return typeMatches && domainMatches && categoryMatches && toolMatches && lawMatches && articleMatches && (q.isEmpty || haystack.contains(q));
     }).toList();
+  }
+
+  String _normalizeSearch(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
+      .replaceAll('ى', 'ي')
+      .replaceAll('ؤ', 'و')
+      .replaceAll('ئ', 'ي')
+      .replaceAll('ة', 'ه')
+      .replaceAll(RegExp(r'[ًٌٍَُِّْـ]'), '')
+      .replaceAll(RegExp(r'\\s+'), ' ')
+      .trim();
+
+  List<Map<String, dynamic>> get _globalSearchResults {
+    final query = _normalizeSearch(_search.text);
+    if (query.isEmpty) return [];
+    final results = <Map<String, dynamic>>[];
+    for (final doc in _documents) {
+      final linkedArticles = _articles.where((a) => a['document_id'] == doc['id']);
+      final articleText = linkedArticles.map((a) => [
+        a['article_number'], a['article_title'], a['article_text'], a['version_label'],
+      ].whereType<Object>().join(' ')).join(' ');
+      final searchable = _normalizeSearch([
+        doc['title'], doc['document_number'], doc['document_year'], doc['issuing_authority'],
+        doc['summary'], doc['extracted_text'], articleText,
+      ].whereType<Object>().join(' '));
+      if (searchable.contains(query)) {
+        final sourceText = (doc['extracted_text'] ?? doc['summary'] ?? doc['title']).toString();
+        results.add({
+          'kind': 'document', 'id': doc['id'], 'title': doc['title'],
+          'reference': [
+            if ((doc['document_number'] ?? '').toString().isNotEmpty) 'رقم ${doc['document_number']}',
+            if (doc['document_year'] != null) 'سنة ${doc['document_year']}',
+            if ((doc['issuing_authority'] ?? '').toString().isNotEmpty) doc['issuing_authority'],
+          ].join(' • '),
+          'snippet': sourceText.length > 360 ? '${sourceText.substring(0, 360)}…' : sourceText,
+          'document': doc,
+        });
+      }
+    }
+    for (final appealCase in _appealCases) {
+      final searchable = _normalizeSearch([
+        appealCase['title'], appealCase['tax_type'], appealCase['tax_year'],
+        appealCase['dispute_subject'], appealCase['decision_authority'],
+        appealCase['tax_office'], appealCase['reference_number'], appealCase['case_date'],
+        appealCase['facts'], appealCase['legal_basis'], appealCase['legal_articles'],
+        appealCase['committee_decision'], appealCase['outcome'], appealCase['appeal_memo'],
+        ...(appealCase['keywords'] as List? ?? const []),
+      ].whereType<Object>().join(' '));
+      if (searchable.contains(query)) {
+        final sourceText = [
+          appealCase['facts'], appealCase['legal_basis'], appealCase['legal_articles'],
+          appealCase['committee_decision'], appealCase['appeal_memo'],
+        ].whereType<Object>().join(' ');
+        results.add({
+          'kind': 'appeal', 'id': appealCase['id'], 'title': appealCase['title'],
+          'reference': [
+            appealCase['tax_type'], appealCase['dispute_subject'],
+            if (appealCase['reference_number'] != null) 'مرجع ${appealCase['reference_number']}',
+            if (appealCase['case_date'] != null) appealCase['case_date'],
+            if (appealCase['outcome'] != null) appealCase['outcome'],
+          ].whereType<Object>().join(' • '),
+          'snippet': sourceText.isEmpty ? 'تطابق في بيانات الحالة أو الكلمات المفتاحية.' :
+              (sourceText.length > 360 ? '${sourceText.substring(0, 360)}…' : sourceText),
+          'case': appealCase,
+        });
+      }
+    }
+    return results;
+  }
+
+  Future<void> _showAppealSearchResult(Map<String, dynamic> appealCase) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(appealCase['title']?.toString() ?? ''),
+        content: SizedBox(
+          width: 680,
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _detail(tr('نوع الضريبة','Tax type'), appealCase['tax_type']?.toString() ?? '—'),
+              _detail(tr('موضوع النزاع','Dispute subject'), appealCase['dispute_subject']?.toString() ?? '—'),
+              _detail(tr('رقم المرجع / الجهة','Reference / authority'),
+                '${appealCase['reference_number'] ?? '—'} / ${appealCase['decision_authority'] ?? '—'}'),
+              _detail(tr('الوقائع','Facts'), appealCase['facts']?.toString() ?? '—'),
+              _detail(tr('الأساس القانوني','Legal basis'), appealCase['legal_basis']?.toString() ?? '—'),
+              _detail(tr('المواد القانونية','Legal articles'), appealCase['legal_articles']?.toString() ?? '—'),
+              _detail(tr('قرار اللجنة','Committee decision'), appealCase['committee_decision']?.toString() ?? '—'),
+              _detail(tr('النتيجة','Outcome'), appealCase['outcome']?.toString() ?? '—'),
+              _detail(tr('مذكرة الطعن','Appeal memo'), appealCase['appeal_memo']?.toString() ?? '—'),
+            ]),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إغلاق','Close')))],
+      ),
+    );
+  }
+
+  Widget _buildGlobalSearchResults() {
+    final results = _globalSearchResults;
+    return Expanded(
+      child: results.isEmpty
+        ? Center(child: Text(tr('لا توجد نتائج مطابقة في النصوص والمراجع المتاحة.','No matching text or references were found.')))
+        : ListView.separated(
+            itemCount: results.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final result = results[index];
+              final isDocument = result['kind'] == 'document';
+              return ListTile(
+                isThreeLine: true,
+                leading: CircleAvatar(child: Icon(isDocument ? Icons.menu_book_outlined : Icons.gavel_outlined)),
+                title: Text(result['title']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if ((result['reference'] ?? '').toString().isNotEmpty)
+                    Text(result['reference'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(result['snippet']?.toString() ?? '', maxLines: 3, overflow: TextOverflow.ellipsis),
+                ]),
+                trailing: Icon(isDocument ? Icons.open_in_new : Icons.chevron_left),
+                onTap: () {
+                  if (isDocument) {
+                    _showDocument(Map<String, dynamic>.from(result['document'] as Map));
+                  } else {
+                    _showAppealSearchResult(Map<String, dynamic>.from(result['case'] as Map));
+                  }
+                },
+              );
+            },
+          ),
+    );
   }
 
   Future<void> _addDocument() async {
@@ -787,13 +926,36 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('إعادة المحاولة','Retry'))),
     ]));
     if (_activeTool == 'precedents') {
-      return Column(children: [
-        Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-          Expanded(child: Text(tr('حالات المثل والسوابق — مركز الأبحاث','Similar cases & precedents — Research center'), style: Theme.of(context).textTheme.titleMedium)),
-          TextButton.icon(onPressed: () => setState(() => _activeTool = 'laws'), icon: const Icon(Icons.arrow_back), label: Text(tr('العودة للمكتبة','Back to library'))),
-        ])),
-        Expanded(child: TaxAppealCasesPanel(locale: widget.locale, firmId: widget.firmId, membershipId: widget.membershipId, canManage: widget.canManage)),
-      ]);
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          Row(children: [
+            Expanded(child: Text(tr('حالات المثل والسوابق — مركز الأبحاث','Similar cases & precedents — Research center'), style: Theme.of(context).textTheme.titleMedium)),
+            TextButton.icon(onPressed: () => setState(() => _activeTool = 'laws'), icon: const Icon(Icons.arrow_back), label: Text(tr('العودة للمكتبة','Back to library'))),
+          ]),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: tr('ابحث في كل النصوص والمراجع والطعون السابقة...','Search all texts, references and appeal precedents...'),
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(onPressed: () { _search.clear(); setState(() {}); }, icon: const Icon(Icons.clear)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_search.text.trim().isNotEmpty) ...[
+            Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
+              onPressed: () => setState(() => _activeTool = 'search'),
+              icon: const Icon(Icons.search),
+              label: Text(tr('عرض كل نتائج البحث','Show all search results')),
+            )),
+            _buildGlobalSearchResults(),
+          ] else
+            Expanded(child: TaxAppealCasesPanel(locale: widget.locale, firmId: widget.firmId, membershipId: widget.membershipId, canManage: widget.canManage)),
+        ]),
+      );
     }
     final docs = _visibleDocuments;
     return Padding(
@@ -885,11 +1047,16 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search),
-            hintText: tr('ابحث برقم القانون أو الاسم أو الموضوع...','Search by law number, title or topic...'),
+            hintText: tr('ابحث في النص الكامل للقوانين والتعليمات والطعون والمراجع...','Search full text across laws, instructions, appeals and references...'),
             border: const OutlineInputBorder(),
             suffixIcon: IconButton(onPressed: () { _search.clear(); setState(() {}); }, icon: const Icon(Icons.clear)),
           ),
         ),
+        if (_search.text.trim().isNotEmpty) Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
+          onPressed: () => setState(() => _activeTool = 'search'),
+          icon: const Icon(Icons.search),
+          label: Text(tr('عرض كل نتائج البحث في النصوص والطعون','Show all text and appeal search results')),
+        )),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
           ChoiceChip(label: Text(tr('الكل','All')), selected: _category == 'all', onSelected: (_) => setState(() => _category = 'all')),
@@ -919,7 +1086,11 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           if (_memoPreview.isNotEmpty) SelectableText(_memoPreview),
         ]))),
         if (_activeTool == 'articles') Padding(padding: const EdgeInsets.all(12), child: Text(tr('يعرض هذا القسم المصادر التي تحتوي على مواد قانونية مسجلة. افتح المصدر لإضافة مادة أو مراجعة تاريخ سريانها وإصدارها.','This section filters sources with recorded legal articles. Open a source to add an article or review its effective dates and version.'))),
-        if (_activeTool == 'search') Padding(padding: const EdgeInsets.all(8), child: Text(tr('بحث نصي داخل أسماء المصادر وأرقامها وملخصاتها ونصوص المواد المسجلة. لا يُعد بحثاً دلالياً أو رأياً قانونياً آلياً.','Text search across source names, numbers, summaries and saved article text. This is not semantic search or automated legal advice.'))),
+        if (_activeTool == 'search') ...[
+          Padding(padding: const EdgeInsets.all(8), child: Text(tr('بحث شامل داخل النصوص المستخرجة وبيانات المصادر والمواد والطعون المسجلة. النتائج مرتبطة بمراجعها الأصلية؛ ولا يُعد البحث وحده رأياً قانونياً.','Global text search across extracted documents, source metadata, articles and saved appeal cases. Results link back to their references; search alone is not legal advice.'))),
+          if (_search.text.trim().isNotEmpty) _buildGlobalSearchResults()
+          else Expanded(child: Center(child: Text(tr('اكتب كلمة أو عبارة لعرض النتائج من جميع المصادر والطعون.','Enter a word or phrase to search all sources and appeal precedents.')))),
+        ] else ...[
         Expanded(child: docs.isEmpty
           ? Center(child: Text(tr('لا توجد مصادر مسجلة لهذا النوع من الضرائب. أضف أول قانون أو تعليمات.','No sources recorded for this tax type yet. Add the first law or instruction.')))
           : ListView.separated(
@@ -945,6 +1116,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
               );
             },
           )),
+        ],
       ]),
     );
   }
