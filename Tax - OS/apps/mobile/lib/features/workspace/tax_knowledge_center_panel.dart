@@ -57,6 +57,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   String? _serverSearchError;
   final _memoFacts = TextEditingController();
   final _memoIssue = TextEditingController();
+  final _memoTaxType = TextEditingController();
   final _memoRelief = TextEditingController();
   String _memoPreview = '';
   String? _selectedTypeId;
@@ -95,6 +96,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     _textSearch.dispose();
     _memoFacts.dispose();
     _memoIssue.dispose();
+    _memoTaxType.dispose();
     _memoRelief.dispose();
     super.dispose();
   }
@@ -1479,9 +1481,14 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             if (_activeTool == 'memo') Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tr('مساعد إعداد مذكرة ضريبية — مسودة منظمة','Tax memorandum assistant — structured draft'), style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          TextField(controller: _memoIssue, decoration: InputDecoration(labelText: tr('موضوع النزاع','Dispute subject'), border: const OutlineInputBorder())),
+          TextField(controller: _memoTaxType, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: tr('نوع الضريبة (اختياري)','Tax type (optional)'), border: const OutlineInputBorder())),
           const SizedBox(height: 8),
-          TextField(controller: _memoFacts, maxLines: 3, decoration: InputDecoration(labelText: tr('وقائع الحالة والمستندات','Case facts and documents'), border: const OutlineInputBorder())),
+          TextField(controller: _memoIssue, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: tr('موضوع النزاع','Dispute subject'), border: const OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: _memoFacts, maxLines: 3, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: tr('وقائع الحالة والمستندات','Case facts and documents'), border: const OutlineInputBorder())),
+          const SizedBox(height: 10),
+          _MemoSimilarCases(cases: _appealCases, taxType: _memoTaxType.text, issue: _memoIssue.text, facts: _memoFacts.text, locale: widget.locale),
+          const SizedBox(height: 8),
           const SizedBox(height: 8),
           TextField(controller: _memoRelief, decoration: InputDecoration(labelText: tr('الطلبات الختامية','Requested relief'), border: const OutlineInputBorder())),
           const SizedBox(height: 8),
@@ -1770,4 +1777,145 @@ class _KnowledgeArticleDialogState extends State<_KnowledgeArticleDialog> {
       FilledButton(onPressed: () { final number = _c['number']!.text.trim(); if (number.isEmpty) return; Navigator.pop(context, _KnowledgeArticleDraft(number:number,title:_c['title']!.text,text:_c['text']!.text,version:_c['version']!.text,effectiveFrom:_from,effectiveTo:_to)); }, child: Text(tr('حفظ المادة','Save article'))),
     ],
   );
+}
+
+/// Retrieves existing firm-scoped appeal precedents for the current memo draft.
+/// This is deterministic keyword matching, not an AI legal conclusion.
+class _MemoSimilarCases extends StatelessWidget {
+  const _MemoSimilarCases({
+    required this.cases,
+    required this.taxType,
+    required this.issue,
+    required this.facts,
+    required this.locale,
+  });
+
+  final List<Map<String, dynamic>> cases;
+  final String taxType;
+  final String issue;
+  final String facts;
+  final String locale;
+
+  bool get ar => locale == 'ar';
+  String tr(String a, String e) => ar ? a : e;
+
+  String _normalize(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
+      .replaceAll('ى', 'ي')
+      .replaceAll('ة', 'ه')
+      .replaceAll(RegExp(r'[^\\u0600-\\u06FFa-z0-9 ]'), ' ')
+      .replaceAll(RegExp(r'\\s+'), ' ')
+      .trim();
+
+  Set<String> _tokens(String value) {
+    const stop = {'في','من','على','الى','عن','هذا','هذه','ذلك','التي','الذي','تم','مع','بعد','قبل','كان','كانت','هو','هي','the','and','for','with'};
+    return _normalize(value).split(' ').where((x) => x.length >= 3 && !stop.contains(x)).toSet();
+  }
+
+  int _score(Map<String, dynamic> row, Set<String> queryTokens, String normalizedTaxType) {
+    final corpus = [
+      row['title'], row['tax_type'], row['dispute_subject'], row['facts'],
+      row['legal_basis'], row['legal_articles'], row['committee_decision'],
+      row['appeal_memo'], ...(row['keywords'] as List? ?? const []),
+    ].whereType<Object>().join(' ');
+    final caseTokens = _tokens(corpus);
+    if (queryTokens.isEmpty) return 0;
+    final overlap = queryTokens.intersection(caseTokens).length;
+    var score = ((overlap / queryTokens.length) * 100).round();
+    final caseTaxType = _normalize(row['tax_type']?.toString() ?? '');
+    if (normalizedTaxType.isNotEmpty && caseTaxType.isNotEmpty) {
+      if (caseTaxType == normalizedTaxType) {
+        score += 35;
+      } else if (caseTaxType.contains(normalizedTaxType) || normalizedTaxType.contains(caseTaxType)) {
+        score += 15;
+      }
+    }
+    return score;
+  }
+
+  void _openCase(BuildContext context, Map<String, dynamic> row) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(row['title']?.toString() ?? ''),
+        content: SizedBox(
+          width: 620,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in <String, String>{
+                  tr('نوع الضريبة','Tax type'): row['tax_type']?.toString() ?? '—',
+                  tr('موضوع النزاع','Dispute subject'): row['dispute_subject']?.toString() ?? '—',
+                  tr('الوقائع','Facts'): row['facts']?.toString() ?? '—',
+                  tr('الأساس القانوني','Legal basis'): row['legal_basis']?.toString() ?? '—',
+                  tr('المواد القانونية','Legal articles'): row['legal_articles']?.toString() ?? '—',
+                  tr('قرار اللجنة','Committee decision'): row['committee_decision']?.toString() ?? '—',
+                  tr('النتيجة','Outcome'): row['outcome']?.toString() ?? '—',
+                  tr('مرجع الحالة','Case reference'): row['reference_number']?.toString() ?? '—',
+                }.entries) ...[
+                  Text(entry.key, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 3),
+                  SelectableText(entry.value),
+                  const SizedBox(height: 10),
+                ],
+                Text(tr('هذه سابقة داخلية للمقارنة وليست حكماً ملزماً. تحقق من الوقائع والنصوص وتاريخ السريان.','This is an internal precedent for comparison, not binding authority. Verify facts, legislation and effective dates.'), style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr('إغلاق','Close')))],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final queryTokens = _tokens('$issue $facts');
+    final normalizedTaxType = _normalize(taxType);
+    final matches = cases
+        .map((row) => (row: row, score: _score(row, queryTokens, normalizedTaxType)))
+        .where((item) => item.score >= 12)
+        .toList()
+      ..sort((a, b) => b.score.compareTo(a.score));
+    final top = matches.take(5).toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(tr('سوابق وحالات مثل مقترحة','Suggested appeal precedents'), style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(tr('مطابقة مبدئية من مكتبة المكتب حسب نوع الضريبة والوقائع والكلمات المشتركة.','Preliminary matches from the firm library using tax type, facts and shared terms.'), style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
+            if (queryTokens.isEmpty)
+              Text(tr('أدخل موضوع النزاع أو الوقائع لعرض الحالات الأقرب.','Enter the dispute subject or facts to find the closest cases.'))
+            else if (top.isEmpty)
+              Text(tr('لا توجد سابقة مطابقة بدرجة كافية. أضف حالات موثقة للمكتبة لتحسين النتائج.','No sufficiently similar precedent found. Add documented cases to improve results.'))
+            else
+              for (final item in top)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.gavel_outlined),
+                  title: Text(item.row['title']?.toString() ?? ''),
+                  subtitle: Text([
+                    item.row['tax_type']?.toString() ?? '',
+                    item.row['dispute_subject']?.toString() ?? '',
+                    item.row['outcome']?.toString() ?? '',
+                    if (item.row['case_date'] != null) item.row['case_date'].toString(),
+                    tr('درجة تشابه أولية','Preliminary match') + ': ${item.score}',
+                  ].where((x) => x.isNotEmpty).join(' • '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: () => _openCase(context, item.row),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
 }
