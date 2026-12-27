@@ -68,12 +68,19 @@ create policy tax_agent_learning_feedback_update_manager
   using (private.is_firm_manager(firm_id))
   with check (
     private.is_firm_manager(firm_id)
-    and reviewed_by_membership_id is not null
     and reviewed_at is not null
+    and exists (
+      select 1 from taxos_prototype.firm_memberships m
+      where m.firm_id = tax_agent_learning_feedback.firm_id
+        and m.id = tax_agent_learning_feedback.reviewed_by_membership_id
+        and m.user_id = auth.uid()
+        and m.status = 'active'
+    )
   );
 
 revoke all on taxos_prototype.tax_agent_learning_feedback from anon, authenticated;
-grant select, insert, update on taxos_prototype.tax_agent_learning_feedback to authenticated;
+grant select, insert on taxos_prototype.tax_agent_learning_feedback to authenticated;
+grant update (review_status, reviewed_by_membership_id, reviewed_at) on taxos_prototype.tax_agent_learning_feedback to authenticated;
 grant all on taxos_prototype.tax_agent_learning_feedback to service_role;
 
 comment on table taxos_prototype.tax_agent_learning_feedback is
