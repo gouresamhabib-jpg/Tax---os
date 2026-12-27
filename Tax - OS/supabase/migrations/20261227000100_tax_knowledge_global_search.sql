@@ -26,7 +26,7 @@ immutable
 parallel safe
 set search_path = pg_catalog, taxos_prototype
 as $function$
-  select taxos_prototype.tax_arabic_to_tsvector(taxos_prototype.tax_arabic_normalize(p_text));
+  select to_tsvector('simple'::regconfig, taxos_prototype.tax_arabic_normalize(p_text));
 $function$;
 
 -- Convert keyword arrays to a tokenized vector without relying on
