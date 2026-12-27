@@ -37,105 +37,6 @@ from candidates c
 where d.id = c.id
   and d.extraction_quality = 'unknown';
 
--- Firm-scoped, RLS-preserving full-text search across legal sources,
--- article records, and prior appeal cases.
--- The function is SECURITY INVOKER: table RLS policies remain authoritative.
-
--- Normalize common Arabic orthographic variants before tokenization so searches
--- match regardless of hamza form, alif variant, ya/alif-maqsura, ta-marbuta,
--- tatweel, or Arabic vowel marks.
-create or replace function taxos_prototype.tax_arabic_normalize(p_text text)
-returns text
-language sql
-immutable
-parallel safe
-set search_path = pg_catalog
-as $function$
-  select translate(
-    translate(coalesce(p_text, ''), 'ًٌٍَُِّْٰـ', ''),
-    'أإآٱىة',
-    'اااايه'
-  );
-$function$;
-
-create or replace function taxos_prototype.tax_arabic_to_tsvector(p_text text)
-returns tsvector
-language sql
-immutable
-parallel safe
-set search_path = pg_catalog, taxos_prototype
-as $function$
-  select to_tsvector('simple'::regconfig, taxos_prototype.tax_arabic_normalize(p_text));
-$function$;
-
--- Convert keyword arrays to a tokenized vector without relying on
--- array_to_string(), which is STABLE and cannot appear in a GIN expression.
-create or replace function taxos_prototype.tax_keywords_to_tsvector(p_keywords text[])
-returns tsvector
-language plpgsql
-immutable
-parallel safe
-set search_path = pg_catalog
-as $function$
-declare
-  v_result tsvector := ''::tsvector;
-  v_keyword text;
-begin
-  if p_keywords is null then
-    return v_result;
-  end if;
-
-  foreach v_keyword in array p_keywords loop
-    if nullif(btrim(v_keyword), '') is not null then
-      v_result := v_result || taxos_prototype.tax_arabic_to_tsvector(v_keyword);
-    end if;
-  end loop;
-
-  return v_result;
-end;
-$function$;
-
-create index if not exists tax_appeal_cases_search_idx
-on taxos_prototype.tax_appeal_cases
-using gin (
-  (
-    taxos_prototype.tax_arabic_to_tsvector(coalesce(title, '') || ' ' ||
-    coalesce(tax_type, '') || ' ' ||
-    coalesce(tax_office, '') || ' ' ||
-    coalesce(reference_number, '') || ' ' ||
-    coalesce(facts, '') || ' ' ||
-    coalesce(legal_basis, '') || ' ' ||
-    coalesce(legal_articles, '') || ' ' ||
-    coalesce(committee_decision, '') || ' ' ||
-    coalesce(outcome, '') || ' ' ||
-    coalesce(appeal_memo, '') || ' ' ||
-    coalesce(dispute_subject, '') || ' ' ||
-    coalesce(decision_authority, '')
-    ) || taxos_prototype.tax_keywords_to_tsvector(keywords)
-  )
-);
-
-create index if not exists tax_knowledge_documents_global_search_idx
-on taxos_prototype.tax_knowledge_documents
-using gin (
-  taxos_prototype.tax_arabic_to_tsvector(coalesce(title, '') || ' ' ||
-    coalesce(document_number, '') || ' ' ||
-    coalesce(document_year::text, '') || ' ' ||
-    coalesce(issuing_authority, '') || ' ' ||
-    coalesce(extracted_text, '') || ' ' ||
-    coalesce(summary, '')
-  )
-);
-
-create index if not exists tax_knowledge_articles_global_search_idx
-on taxos_prototype.tax_knowledge_articles
-using gin (
-  taxos_prototype.tax_arabic_to_tsvector(coalesce(article_number, '') || ' ' ||
-    coalesce(article_title, '') || ' ' ||
-    coalesce(article_text, '')
-  )
-);
-
 create or replace function taxos_prototype.search_tax_knowledge(
   p_firm_id uuid,
   p_query text,
@@ -211,13 +112,10 @@ as $function$
           and dd.document_id = d.id
           and kd.code in ('e_invoice', 'e_receipt', 'electronic_invoice_receipt')
       )
-      and lower(d.title) not like '%الفاتورة الإلكترونية%'
-      and lower(d.title) not like '%الفاتوره الالكترونيه%'
-      and lower(d.title) not like '%الإيصال الإلكتروني%'
-      and lower(d.title) not like '%الايصال الالكتروني%'
-      and lower(d.title) not like '%فاتوره الكترونيه%'
-      and lower(d.title) not like '%فاتورة الكترونية%'
-      and lower(d.title) not like '%ايصال الكتروني%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%الفاتوره الالكترونيه%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%الايصال الالكتروني%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%فاتوره الكترونيه%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%ايصال الكتروني%'
   ),
   article_results as (
     select
@@ -264,13 +162,10 @@ as $function$
           and dd.document_id = d.id
           and kd.code in ('e_invoice', 'e_receipt', 'electronic_invoice_receipt')
       )
-      and lower(d.title) not like '%الفاتورة الإلكترونية%'
-      and lower(d.title) not like '%الفاتوره الالكترونيه%'
-      and lower(d.title) not like '%الإيصال الإلكتروني%'
-      and lower(d.title) not like '%الايصال الالكتروني%'
-      and lower(d.title) not like '%فاتوره الكترونيه%'
-      and lower(d.title) not like '%فاتورة الكترونية%'
-      and lower(d.title) not like '%ايصال الكتروني%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%الفاتوره الالكترونيه%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%الايصال الالكتروني%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%فاتوره الكترونيه%'
+      and taxos_prototype.tax_arabic_normalize(lower(d.title)) not like '%ايصال الكتروني%'
   ),
   appeal_results as (
     select
@@ -299,7 +194,7 @@ as $function$
           c.dispute_subject,
           c.decision_authority,
           array_to_string(c.keywords, ' ')
-        ),
+        )),
         si.query,
         'MaxFragments=2, MinWords=8, MaxWords=35, StartSel=〔, StopSel=〕'
       ) as snippet,
@@ -360,18 +255,3 @@ as $function$
   offset greatest(coalesce(p_offset, 0), 0);
 $function$;
 
-revoke all on function taxos_prototype.tax_keywords_to_tsvector(text[]) from public;
-revoke all on function taxos_prototype.tax_keywords_to_tsvector(text[]) from anon;
-grant execute on function taxos_prototype.tax_keywords_to_tsvector(text[]) to authenticated;
-
-revoke all on function taxos_prototype.search_tax_knowledge(uuid, text, integer, integer) from public;
-revoke all on function taxos_prototype.search_tax_knowledge(uuid, text, integer, integer) from anon;
-grant usage on schema taxos_prototype to authenticated;
-grant execute on function taxos_prototype.search_tax_knowledge(uuid, text, integer, integer) to authenticated;
-
-revoke all on function taxos_prototype.tax_arabic_normalize(text) from public;
-revoke all on function taxos_prototype.tax_arabic_normalize(text) from anon;
-grant execute on function taxos_prototype.tax_arabic_normalize(text) to authenticated;
-revoke all on function taxos_prototype.tax_arabic_to_tsvector(text) from public;
-revoke all on function taxos_prototype.tax_arabic_to_tsvector(text) from anon;
-grant execute on function taxos_prototype.tax_arabic_to_tsvector(text) to authenticated;
