@@ -424,6 +424,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       for (final document in targets) {
         var done = false;
         var batches = 0;
+        Map<String, dynamic> extractionResult = {};
         while (!done && batches < 260) {
           final response = await Supabase.instance.client.functions.invoke(
             'tax-document-extract',
@@ -436,9 +437,22 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           if (response.status < 200 || response.status >= 300) {
             throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
           }
-          final result = Map<String, dynamic>.from(response.data as Map);
-          done = result['done'] == true;
+          extractionResult = Map<String, dynamic>.from(response.data as Map);
+          done = extractionResult['done'] == true;
           batches++;
+        }
+        if (done && extractionResult['extraction_quality'] == 'repaired') {
+          try {
+            await Supabase.instance.client.functions.invoke(
+              'tax-ai-document-analyze',
+              body: {
+                'firm_id': widget.firmId,
+                'document_id': document['id'],
+              },
+            );
+          } catch (_) {
+            // Searchable source text remains repaired even if AI analysis is unavailable.
+          }
         }
         repairedAny = repairedAny || done;
       }
