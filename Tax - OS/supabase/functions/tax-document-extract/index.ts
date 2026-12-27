@@ -9,7 +9,7 @@ const commonArabicLegalWords = new Set([
   "الملكية", "المنظومة", "التطبيق", "الحساب", "الطلب", "الرسوم", "الإعفاء",
   "الإعفاءات", "الفقرة", "تاريخ", "السنة", "مصر", "المكلف", "المكلفين",
   "المستندات", "التسجيل", "الضريبي", "الجهة", "الممول", "المصلحة",
-]);
+].map(normalizeArabicToken));
 
 function normalizeArabicToken(token: string): string {
   return token.toLowerCase()
@@ -57,7 +57,7 @@ async function convertPdfWithCloudflare(bytes: Uint8Array): Promise<string | nul
     const result = body?.result?.[0];
     if (result?.format !== "text" && result?.format !== "markdown") return null;
     const converted = typeof result.data === "string" ? result.data.trim() : "";
-    if (converted.length < 500 || converted.length < bytes.length * 0.01) return null;
+    if (converted.length < 500) return null;
     return converted;
   } catch {
     return null;
