@@ -194,7 +194,7 @@ as $function$
           c.dispute_subject,
           c.decision_authority,
           array_to_string(c.keywords, ' ')
-        )),
+        ),
         si.query,
         'MaxFragments=2, MinWords=8, MaxWords=35, StartSel=〔, StopSel=〕'
       ) as snippet,
