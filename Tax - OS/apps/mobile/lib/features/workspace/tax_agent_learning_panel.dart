@@ -264,7 +264,7 @@ class _LearningFeedbackDialogState extends State<_LearningFeedbackDialog> {
       children: [
         _field('title', tr('عنوان الملاحظة','Feedback title'), required: true),
         DropdownButtonFormField<String>(
-          value: _type,
+          initialValue: _type,
           decoration: InputDecoration(labelText: tr('نوع الملاحظة','Feedback type'), border: const OutlineInputBorder()),
           items: [
             DropdownMenuItem(value: 'correction', child: Text(tr('تصحيح معلومة أو تحليل','Correction'))),
