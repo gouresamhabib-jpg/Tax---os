@@ -17,6 +17,7 @@ import 'office_calendar_panel.dart';
 import 'tax_appeal_cases_panel.dart';
 import 'tax_knowledge_center_panel.dart';
 import 'tax_import_review_panel.dart';
+import 'global_tax_search_dialog.dart';
 import 'client_engagements_panel.dart';
 import 'engagement_reports_panel.dart';
 import '../team/team_management_panel.dart';
@@ -289,6 +290,17 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       appBar: AppBar(
         title: Text(widget.firmName, style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
+          IconButton(
+            tooltip: tr('بحث شامل', 'Global search'),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => GlobalTaxSearchDialog(
+                locale: widget.locale,
+                firmId: widget.firmId,
+              ),
+            ),
+            icon: const Icon(Icons.search),
+          ),
           FutureBuilder<int>(
             future: _unreadNotificationsFuture,
             builder: (context, snapshot) => IconButton(
