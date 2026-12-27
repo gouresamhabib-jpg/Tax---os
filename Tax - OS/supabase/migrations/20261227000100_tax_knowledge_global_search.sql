@@ -13,7 +13,7 @@ parallel safe
 set search_path = pg_catalog
 as $function$
   select translate(
-    regexp_replace(coalesce(p_text, ''), U&'[\\064B-\\065F\\0670\\0640]', '', 'g'),
+    translate(coalesce(p_text, ''), 'ًٌٍَُِّْٰـ', ''),
     'أإآٱىة',
     'اااايه'
   );
