@@ -414,14 +414,21 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     if (!widget.canManage || _repairingText) return;
     final targets = documents
         .where((doc) => doc['extraction_quality'] == 'needs_repair')
-        .take(3)
-        .toList();
-    if (targets.isEmpty) return;
+        .toList()
+      ..sort((a, b) {
+        final aTitle = (a['title'] ?? '').toString();
+        final bTitle = (b['title'] ?? '').toString();
+        final aPriority = aTitle.contains('التصرفات العقارية') ? 0 : 1;
+        final bPriority = bTitle.contains('التصرفات العقارية') ? 0 : 1;
+        return aPriority.compareTo(bPriority);
+      });
+    final repairTargets = targets.take(3).toList();
+    if (repairTargets.isEmpty) return;
 
     _repairingText = true;
     var repairedAny = false;
     try {
-      for (final document in targets) {
+      for (final document in repairTargets) {
         var done = false;
         var batches = 0;
         Map<String, dynamic> extractionResult = {};
