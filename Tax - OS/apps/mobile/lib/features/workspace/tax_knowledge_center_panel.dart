@@ -121,6 +121,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       _textSearchResults = [];
       _textSearchError = null;
       _textSearchLoading = value.trim().isNotEmpty;
+      if (value.trim().isNotEmpty) _activeTool = 'search';
     });
     if (value.trim().isEmpty) return;
     _textSearchDebounce = Timer(const Duration(milliseconds: 350), () {
@@ -1366,9 +1367,34 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           onChanged: _onSearchChanged,
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search),
-            hintText: tr('ابحث في النص الكامل للقوانين والتعليمات والطعون والمراجع...','Search full text across laws, instructions, appeals and references...'),
+            hintText: tr('ابحث في المستندات والمراجع...','Search documents and references...'),
             border: const OutlineInputBorder(),
             suffixIcon: IconButton(onPressed: () { _search.clear(); _onSearchChanged(''); }, icon: const Icon(Icons.clear)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            tr('بحث داخل النصوص — يعرض الفقرة المطابقة','Search within text — shows the matching passage'),
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _textSearch,
+          onChanged: _onTextSearchChanged,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.manage_search),
+            hintText: tr('اكتب كلمة للبحث داخل نصوص القوانين والتعليمات والطعون...','Search inside laws, instructions and appeal text...'),
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              onPressed: () {
+                _textSearch.clear();
+                _onTextSearchChanged('');
+              },
+              icon: const Icon(Icons.clear),
+            ),
           ),
         ),
         if (_search.text.trim().isNotEmpty) Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
@@ -1415,26 +1441,6 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             _buildExistingSearchResultsCompact(),
             const SizedBox(height: 8),
           ],
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(tr('البحث النصي — الفقرات المطابقة','Text search — matching passages'), style: Theme.of(context).textTheme.titleSmall),
-          ),
-          TextField(
-            controller: _textSearch,
-            onChanged: _onTextSearchChanged,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.manage_search),
-              hintText: tr('ابحث داخل النصوص واعرض الفقرات المطابقة مباشرةً...','Search within text and show matching passages directly...'),
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                onPressed: () {
-                  _textSearch.clear();
-                  _onTextSearchChanged('');
-                },
-                icon: const Icon(Icons.clear),
-              ),
-            ),
-          ),
           const SizedBox(height: 8),
           if (_textSearch.text.trim().isNotEmpty)
             _buildTextSearchResults()
