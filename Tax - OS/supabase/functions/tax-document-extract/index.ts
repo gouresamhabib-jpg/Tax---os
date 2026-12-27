@@ -125,7 +125,9 @@ Deno.serve(async (req: Request) => {
     const { data: auth, error: authError } = await userClient.auth.getUser();
     if (authError || !auth.user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers });
 
-    const { firm_id, document_id } = await req.json();
+    const requestBody = await req.json();
+    const { firm_id, document_id } = requestBody;
+    const forceReprocess = requestBody?.force_reprocess === true;
     if (!firm_id || !document_id) return new Response(JSON.stringify({ error: "firm_id and document_id are required" }), { status: 400, headers });
 
     const admin = createClient(supabaseUrl, serviceKey, {
@@ -148,7 +150,6 @@ Deno.serve(async (req: Request) => {
     }
 
     const marker = typeof doc.summary === "string" ? doc.summary.match(/TAXOS_NEXT_PAGE=(\d+)/) : null;
-    const forceReprocess = (await req.clone().json().catch(() => ({})))?.force_reprocess === true;
     const needsRepair = doc.extraction_quality === "needs_repair" || forceReprocess;
     if (doc.extracted_text?.trim() && !marker && !needsRepair) {
       return new Response(JSON.stringify({
