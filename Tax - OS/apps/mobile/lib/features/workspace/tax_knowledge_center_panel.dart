@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'tax_appeal_cases_panel.dart';
+import 'tax_agent_learning_panel.dart';
 
 import '../../core/config/app_environment.dart';
 
@@ -1422,6 +1423,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             ('search', 'البحث الذكي'),
             ('precedents', 'حالات المثل والسوابق'),
             ('memo', 'مساعد إعداد المذكرات'),
+            ('learning', 'تعلم المساعد والتصحيحات'),
           ])
             SizedBox(width: 220, child: Card(color: _activeTool == tool.$1 ? Theme.of(context).colorScheme.secondaryContainer : null, child: InkWell(onTap: () => setState(() => _activeTool = tool.$1), child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [Expanded(child: Text(tool.$2, style: const TextStyle(fontWeight: FontWeight.w600))), if (_activeTool == tool.$1) const Icon(Icons.check_circle, size: 18)]))))),
         ]),
@@ -1510,6 +1512,13 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
             _buildTextSearchResults()
           else
             Expanded(child: Center(child: Text(tr('اكتب كلمة أو عبارة في شريط البحث النصي لعرض الفقرات المطابقة مع مرجع كل فقرة.','Enter a word or phrase in the text search to see matching passages with their references.')))),
+        ] else if (_activeTool == 'learning') ...[
+          Expanded(child: TaxAgentLearningPanel(
+            locale: widget.locale,
+            firmId: widget.firmId,
+            membershipId: widget.membershipId,
+            canManage: widget.canManage,
+          )),
         ] else ...[
         Expanded(child: docs.isEmpty
           ? Center(child: Text(tr('لا توجد مصادر مسجلة لهذا النوع من الضرائب. أضف أول قانون أو تعليمات.','No sources recorded for this tax type yet. Add the first law or instruction.')))
