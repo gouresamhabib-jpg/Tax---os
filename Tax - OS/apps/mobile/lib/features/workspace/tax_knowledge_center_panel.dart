@@ -151,6 +151,36 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     }
   }
 
+  Widget _buildExistingSearchResultsCompact() {
+    final results = _globalSearchResults;
+    return SizedBox(
+      height: 190,
+      child: Column(children: [
+        if (_serverSearchLoading) const LinearProgressIndicator(),
+        Expanded(
+          child: results.isEmpty
+              ? Center(child: Text(tr('لا توجد مراجع مطابقة للبحث الأول.','No matching references for the first search.')))
+              : ListView.separated(
+                  itemCount: results.length > 8 ? 8 : results.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final result = results[index];
+                    final isDocument = result['kind'] == 'document';
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(isDocument ? Icons.menu_book_outlined : Icons.gavel_outlined),
+                      title: Text(result['title']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(result['snippet']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
+                      trailing: const Icon(Icons.open_in_new, size: 16),
+                      onTap: () => _openGlobalSearchResult(result),
+                    );
+                  },
+                ),
+        ),
+      ]),
+    );
+  }
+
   Widget _buildTextSearchResults() {
     if (_textSearchLoading) {
       return const Expanded(child: Center(child: CircularProgressIndicator()));
@@ -1377,11 +1407,23 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         if (_activeTool == 'articles') Padding(padding: const EdgeInsets.all(12), child: Text(tr('يعرض هذا القسم المصادر التي تحتوي على مواد قانونية مسجلة. افتح المصدر لإضافة مادة أو مراجعة تاريخ سريانها وإصدارها.','This section filters sources with recorded legal articles. Open a source to add an article or review its effective dates and version.'))),
         if (_activeTool == 'search') ...[
           Padding(padding: const EdgeInsets.all(8), child: Text(tr('البحث الحالي يعرض المراجع والمستندات المطابقة. استخدم البحث الثاني لعرض الفقرات المطابقة مباشرةً من النصوص.','The existing search lists matching sources. Use the second search to display matching passages directly.'))),
+          if (_search.text.trim().isNotEmpty) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(tr('نتائج البحث الأول — المراجع والمستندات','First search results — sources and documents'), style: Theme.of(context).textTheme.titleSmall),
+            ),
+            _buildExistingSearchResultsCompact(),
+            const SizedBox(height: 8),
+          ],
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(tr('البحث النصي — الفقرات المطابقة','Text search — matching passages'), style: Theme.of(context).textTheme.titleSmall),
+          ),
           TextField(
             controller: _textSearch,
             onChanged: _onTextSearchChanged,
             decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.article_search),
+              prefixIcon: const Icon(Icons.manage_search),
               hintText: tr('ابحث داخل النصوص واعرض الفقرات المطابقة مباشرةً...','Search within text and show matching passages directly...'),
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
