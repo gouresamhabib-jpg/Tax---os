@@ -1804,8 +1804,8 @@ class _MemoSimilarCases extends StatelessWidget {
       .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
       .replaceAll('ى', 'ي')
       .replaceAll('ة', 'ه')
-      .replaceAll(RegExp(r'[^\\u0600-\\u06FFa-z0-9 ]'), ' ')
-      .replaceAll(RegExp(r'\\s+'), ' ')
+      .replaceAll(RegExp(r'[^\u0600-\u06FFa-z0-9 ]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
   Set<String> _tokens(String value) {
