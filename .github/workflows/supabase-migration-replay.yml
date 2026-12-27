@@ -81,7 +81,13 @@ jobs:
               and (
                 taxos_prototype.tax_arabic_to_tsvector('إعفاءات ضريبية')
                 @@ websearch_to_tsquery('simple'::regconfig, taxos_prototype.tax_arabic_normalize('اعفاءات'))
-              );
+              )
+              and taxos_prototype.tax_arabic_normalize('ارشادات الانضمام لمنظومة الايصال الالكترونى')
+                like '%الايصال الالكتروني%'
+              and position(
+                'tax_arabic_normalize(lower(d.title))'
+                in pg_get_functiondef('taxos_prototype.search_tax_knowledge(uuid,text,integer,integer)'::regprocedure)
+              ) > 0;
           ")"
           if [[ "$normalization_ok" != "t" ]]; then
             echo "Arabic search normalization assertions failed: $normalization_ok"
