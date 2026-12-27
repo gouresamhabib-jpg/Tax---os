@@ -37,7 +37,9 @@ async function convertPdfWithCloudflare(bytes: Uint8Array): Promise<string | nul
   if (!accountId || !token) return null;
   try {
     const form = new FormData();
-    form.append("files", new Blob([bytes], { type: "application/pdf" }), "tax-source.pdf");
+    const pdfBuffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(pdfBuffer).set(bytes);
+    form.append("files", new Blob([pdfBuffer], { type: "application/pdf" }), "tax-source.pdf");
     form.append("conversionOptions", JSON.stringify({
       output: { format: "text" },
       pdf: { metadata: false },
