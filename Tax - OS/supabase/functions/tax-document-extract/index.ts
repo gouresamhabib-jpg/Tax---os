@@ -2,13 +2,66 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { getDocumentProxy } from "npm:unpdf@1.6.2";
 
+const commonArabicLegalWords = new Set([
+  "الممول", "الممولين", "الضريبة", "الضرائب", "ضريبة", "التصرفات", "العقارية",
+  "مصلحة", "المصرية", "القانون", "المادة", "القرار", "اللائحة", "الوزارية",
+  "السداد", "المستحق", "الإقرار", "البيع", "العقار", "العقد", "التنازل",
+  "الملكية", "المنظومة", "التطبيق", "الحساب", "الطلب", "الرسوم", "الإعفاء",
+  "الإعفاءات", "الفقرة", "تاريخ", "السنة", "مصر", "المكلف", "المكلفين",
+  "المستندات", "التسجيل", "الضريبي", "الجهة", "الممول", "المصلحة",
+]);
+
+function normalizeArabicToken(token: string): string {
+  return token.toLowerCase()
+    .replace(/[ًٌٍَُِّْٰـ]/gu, "")
+    .replace(/[أإآٱ]/gu, "ا")
+    .replace(/ى/gu, "ي")
+    .replace(/ة/gu, "ه")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
 function textQuality(text: string): number {
   const chars = Math.max(1, text.length);
   const whitespace = (text.match(/\s/gu) ?? []).length / chars;
   const tokens = text.trim().split(/\s+/u).filter(Boolean);
   const longTokens = tokens.filter((token) => token.length > 30).length / Math.max(1, tokens.length);
   const maxToken = tokens.reduce((max, token) => Math.max(max, token.length), 0);
-  return whitespace - longTokens * 0.5 - (maxToken > 80 ? 0.03 : 0);
+  const knownWords = tokens.filter((token) => commonArabicLegalWords.has(normalizeArabicToken(token))).length
+    / Math.max(1, tokens.length);
+  return whitespace * 0.6 + knownWords * 0.6 - longTokens * 0.5 - (maxToken > 80 ? 0.03 : 0);
+}
+
+async function convertPdfWithCloudflare(bytes: Uint8Array): Promise<string | null> {
+  const accountId = Deno.env.get("CLOUDFLARE_ACCOUNT_ID") ?? "";
+  const token = Deno.env.get("CLOUDFLARE_API_TOKEN") ?? "";
+  if (!accountId || !token) return null;
+  try {
+    const form = new FormData();
+    form.append("files", new Blob([bytes], { type: "application/pdf" }), "tax-source.pdf");
+    form.append("conversionOptions", JSON.stringify({
+      output: { format: "text" },
+      pdf: { metadata: false },
+    }));
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/tomarkdown`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+        signal: AbortSignal.timeout(120000),
+      },
+    );
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => ({}));
+    if (body?.success !== true) return null;
+    const result = body?.result?.[0];
+    if (result?.format !== "text" && result?.format !== "markdown") return null;
+    const converted = typeof result.data === "string" ? result.data.trim() : "";
+    if (converted.length < 500 || converted.length < bytes.length * 0.01) return null;
+    return converted;
+  } catch {
+    return null;
+  }
 }
 
 function isLowQualityText(text: string): boolean {
@@ -203,15 +256,25 @@ Deno.serve(async (req: Request) => {
       if (done && combined.length) {
         const originalQuality = textQuality(combined);
         if (isLowQualityText(combined)) {
+          const alternateText = await convertPdfWithCloudflare(bytes);
+          if (alternateText &&
+              alternateText.length >= combined.length * 0.6 &&
+              alternateText.length <= combined.length * 1.6 &&
+              textQuality(alternateText) > textQuality(combined) + 0.005) {
+            combined = alternateText;
+            repaired = true;
+          }
+        }
+        if (isLowQualityText(combined)) {
           const repairedText = await repairArabicSpacing(combined);
-          if (repairedText && textQuality(repairedText) > originalQuality + 0.005) {
+          if (repairedText && textQuality(repairedText) > textQuality(combined) + 0.005) {
             combined = repairedText;
             repaired = true;
           }
         }
         extractionQuality = isLowQualityText(combined)
           ? "repair_failed"
-          : repaired ? "repaired" : "good";
+          : repaired ? "repaired" : (textQuality(combined) > originalQuality + 0.005 ? "repaired" : "good");
       } else if (done) {
         extractionQuality = "repair_failed";
       }
