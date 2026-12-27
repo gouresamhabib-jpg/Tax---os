@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base_port=$((55000 + (GITHUB_RUN_ID % 500) * 10))
+          base_port=$((30000 + (GITHUB_RUN_ID % 5000) * 6))
           sed -i \
             -e "s/port = 54321/port = ${base_port}/" \
             -e "s/port = 54322/port = $((base_port + 1))/" \
