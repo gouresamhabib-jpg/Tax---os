@@ -2,6 +2,33 @@
 -- article records, and prior appeal cases.
 -- The function is SECURITY INVOKER: table RLS policies remain authoritative.
 
+-- Normalize common Arabic orthographic variants before tokenization so searches
+-- match regardless of hamza form, alif variant, ya/alif-maqsura, ta-marbuta,
+-- tatweel, or Arabic vowel marks.
+create or replace function taxos_prototype.tax_arabic_normalize(p_text text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = pg_catalog
+as $function$
+  select translate(
+    regexp_replace(coalesce(p_text, ''), U&'[\\064B-\\065F\\0670\\0640]', '', 'g'),
+    'أإآٱىة',
+    'اااايه'
+  );
+$function$;
+
+create or replace function taxos_prototype.tax_arabic_to_tsvector(p_text text)
+returns tsvector
+language sql
+immutable
+parallel safe
+set search_path = pg_catalog, taxos_prototype
+as $function$
+  select taxos_prototype.tax_arabic_to_tsvector(taxos_prototype.tax_arabic_normalize(p_text));
+$function$;
+
 -- Convert keyword arrays to a tokenized vector without relying on
 -- array_to_string(), which is STABLE and cannot appear in a GIN expression.
 create or replace function taxos_prototype.tax_keywords_to_tsvector(p_keywords text[])
@@ -21,7 +48,7 @@ begin
 
   foreach v_keyword in array p_keywords loop
     if nullif(btrim(v_keyword), '') is not null then
-      v_result := v_result || to_tsvector('simple'::regconfig, v_keyword);
+      v_result := v_result || taxos_prototype.tax_arabic_to_tsvector(v_keyword);
     end if;
   end loop;
 
@@ -33,9 +60,7 @@ create index if not exists tax_appeal_cases_search_idx
 on taxos_prototype.tax_appeal_cases
 using gin (
   (
-    to_tsvector(
-      'simple'::regconfig,
-    coalesce(title, '') || ' ' ||
+    taxos_prototype.tax_arabic_to_tsvector(coalesce(title, '') || ' ' ||
     coalesce(tax_type, '') || ' ' ||
     coalesce(tax_office, '') || ' ' ||
     coalesce(reference_number, '') || ' ' ||
@@ -54,9 +79,7 @@ using gin (
 create index if not exists tax_knowledge_documents_global_search_idx
 on taxos_prototype.tax_knowledge_documents
 using gin (
-  to_tsvector(
-    'simple'::regconfig,
-    coalesce(title, '') || ' ' ||
+  taxos_prototype.tax_arabic_to_tsvector(coalesce(title, '') || ' ' ||
     coalesce(document_number, '') || ' ' ||
     coalesce(document_year::text, '') || ' ' ||
     coalesce(issuing_authority, '') || ' ' ||
@@ -68,9 +91,7 @@ using gin (
 create index if not exists tax_knowledge_articles_global_search_idx
 on taxos_prototype.tax_knowledge_articles
 using gin (
-  to_tsvector(
-    'simple'::regconfig,
-    coalesce(article_number, '') || ' ' ||
+  taxos_prototype.tax_arabic_to_tsvector(coalesce(article_number, '') || ' ' ||
     coalesce(article_title, '') || ' ' ||
     coalesce(article_text, '')
   )
@@ -98,7 +119,7 @@ security invoker
 set search_path = pg_catalog, taxos_prototype
 as $function$
   with search_input as (
-    select websearch_to_tsquery('simple'::regconfig, nullif(btrim(p_query), '')) as query
+    select websearch_to_tsquery('simple'::regconfig, nullif(taxos_prototype.tax_arabic_normalize(btrim(p_query)), '')) as query
   ),
   document_results as (
     select
@@ -114,14 +135,12 @@ as $function$
       ) as reference_text,
       ts_headline(
         'simple'::regconfig,
-        coalesce(d.extracted_text, d.summary, d.title),
+        taxos_prototype.tax_arabic_normalize(coalesce(d.extracted_text, d.summary, d.title)),
         si.query,
         'MaxFragments=2, MinWords=8, MaxWords=35, StartSel=〔, StopSel=〕'
       ) as snippet,
       ts_rank(
-        to_tsvector(
-          'simple'::regconfig,
-          coalesce(d.title, '') || ' ' ||
+        taxos_prototype.tax_arabic_to_tsvector(coalesce(d.title, '') || ' ' ||
           coalesce(d.document_number, '') || ' ' ||
           coalesce(d.document_year::text, '') || ' ' ||
           coalesce(d.issuing_authority, '') || ' ' ||
@@ -135,9 +154,7 @@ as $function$
     cross join search_input si
     where d.firm_id = p_firm_id
       and si.query is not null
-      and to_tsvector(
-        'simple'::regconfig,
-        coalesce(d.title, '') || ' ' ||
+      and taxos_prototype.tax_arabic_to_tsvector(coalesce(d.title, '') || ' ' ||
         coalesce(d.document_number, '') || ' ' ||
         coalesce(d.document_year::text, '') || ' ' ||
         coalesce(d.issuing_authority, '') || ' ' ||
@@ -173,14 +190,12 @@ as $function$
       ) as reference_text,
       ts_headline(
         'simple'::regconfig,
-        coalesce(a.article_text, a.article_title, a.article_number),
+        taxos_prototype.tax_arabic_normalize(coalesce(a.article_text, a.article_title, a.article_number)),
         si.query,
         'MaxFragments=2, MinWords=8, MaxWords=35, StartSel=〔, StopSel=〕'
       ) as snippet,
       ts_rank(
-        to_tsvector(
-          'simple'::regconfig,
-          coalesce(a.article_number, '') || ' ' ||
+        taxos_prototype.tax_arabic_to_tsvector(coalesce(a.article_number, '') || ' ' ||
           coalesce(a.article_title, '') || ' ' ||
           coalesce(a.article_text, '')
         ),
@@ -194,9 +209,7 @@ as $function$
     cross join search_input si
     where a.firm_id = p_firm_id
       and si.query is not null
-      and to_tsvector(
-        'simple'::regconfig,
-        coalesce(a.article_number, '') || ' ' ||
+      and taxos_prototype.tax_arabic_to_tsvector(coalesce(a.article_number, '') || ' ' ||
         coalesce(a.article_title, '') || ' ' ||
         coalesce(a.article_text, '')
       ) @@ si.query
@@ -234,7 +247,7 @@ as $function$
       ) as reference_text,
       ts_headline(
         'simple'::regconfig,
-        concat_ws(
+        taxos_prototype.tax_arabic_normalize(concat_ws(
           ' ',
           c.facts,
           c.legal_basis,
@@ -245,14 +258,12 @@ as $function$
           c.dispute_subject,
           c.decision_authority,
           array_to_string(c.keywords, ' ')
-        ),
+        )),
         si.query,
         'MaxFragments=2, MinWords=8, MaxWords=35, StartSel=〔, StopSel=〕'
       ) as snippet,
       ts_rank(
-        to_tsvector(
-          'simple'::regconfig,
-          coalesce(c.title, '') || ' ' ||
+        taxos_prototype.tax_arabic_to_tsvector(coalesce(c.title, '') || ' ' ||
           coalesce(c.tax_type, '') || ' ' ||
           coalesce(c.tax_office, '') || ' ' ||
           coalesce(c.reference_number, '') || ' ' ||
@@ -272,9 +283,7 @@ as $function$
     cross join search_input si
     where c.firm_id = p_firm_id
       and si.query is not null
-      and (to_tsvector(
-        'simple'::regconfig,
-        coalesce(c.title, '') || ' ' ||
+      and (taxos_prototype.tax_arabic_to_tsvector(coalesce(c.title, '') || ' ' ||
         coalesce(c.tax_type, '') || ' ' ||
         coalesce(c.tax_office, '') || ' ' ||
         coalesce(c.reference_number, '') || ' ' ||
@@ -318,3 +327,10 @@ revoke all on function taxos_prototype.search_tax_knowledge(uuid, text, integer,
 revoke all on function taxos_prototype.search_tax_knowledge(uuid, text, integer, integer) from anon;
 grant usage on schema taxos_prototype to authenticated;
 grant execute on function taxos_prototype.search_tax_knowledge(uuid, text, integer, integer) to authenticated;
+
+revoke all on function taxos_prototype.tax_arabic_normalize(text) from public;
+revoke all on function taxos_prototype.tax_arabic_normalize(text) from anon;
+grant execute on function taxos_prototype.tax_arabic_normalize(text) to authenticated;
+revoke all on function taxos_prototype.tax_arabic_to_tsvector(text) from public;
+revoke all on function taxos_prototype.tax_arabic_to_tsvector(text) from anon;
+grant execute on function taxos_prototype.tax_arabic_to_tsvector(text) to authenticated;
