@@ -62,6 +62,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   String _category = 'all';
   String _activeTool = 'all';
   bool _loading = true;
+  bool _repairingText = false;
   String? _error;
 
   bool get ar => widget.locale == 'ar';
@@ -370,7 +371,7 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           .select('id, parent_id, code, name_ar, name_en, sort_order')
           .eq('firm_id', widget.firmId).eq('is_active', true).order('sort_order');
       final documents = await _db.from('tax_knowledge_documents')
-          .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, storage_path, summary, extracted_text, verification_status, created_at')
+          .select('id, document_type, title, document_number, document_year, issuing_authority, issued_at, effective_from, effective_to, legal_status, source_url, storage_path, summary, extracted_text, extraction_quality, verification_status, created_at')
           .eq('firm_id', widget.firmId)
           .order('document_year', ascending: false);
       final domainLinks = documents.isEmpty
@@ -402,9 +403,65 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         _appealCases = appealCases;
         _loading = false;
       });
+      unawaited(_repairLowQualityDocuments(List<Map<String, dynamic>>.from(documents)));
     } catch (e) {
       if (!mounted) return;
       setState(() { _loading = false; _error = e.toString(); });
+    }
+  }
+
+  Future<void> _repairLowQualityDocuments(List<Map<String, dynamic>> documents) async {
+    if (!widget.canManage || _repairingText) return;
+    final targets = documents
+        .where((doc) => doc['extraction_quality'] == 'needs_repair')
+        .take(3)
+        .toList();
+    if (targets.isEmpty) return;
+
+    _repairingText = true;
+    var repairedAny = false;
+    try {
+      for (final document in targets) {
+        var done = false;
+        var batches = 0;
+        Map<String, dynamic> extractionResult = {};
+        while (!done && batches < 260) {
+          final response = await Supabase.instance.client.functions.invoke(
+            'tax-document-extract',
+            body: {
+              'firm_id': widget.firmId,
+              'document_id': document['id'],
+              'force_reprocess': true,
+            },
+          );
+          if (response.status < 200 || response.status >= 300) {
+            throw Exception(response.data?.toString() ?? 'HTTP ${response.status}');
+          }
+          extractionResult = Map<String, dynamic>.from(response.data as Map);
+          done = extractionResult['done'] == true;
+          batches++;
+        }
+        if (done && extractionResult['extraction_quality'] == 'repaired') {
+          try {
+            await Supabase.instance.client.functions.invoke(
+              'tax-ai-document-analyze',
+              body: {
+                'firm_id': widget.firmId,
+                'document_id': document['id'],
+              },
+            );
+          } catch (_) {
+            // Searchable source text remains repaired even if AI analysis is unavailable.
+          }
+        }
+        repairedAny = repairedAny || done;
+      }
+      if (mounted && repairedAny) await _load();
+    } catch (_) {
+      // A failed repair never blocks normal Research Center use; the original
+      // PDF remains available from its source link.
+    } finally {
+      _repairingText = false;
     }
   }
 

@@ -235,6 +235,12 @@ class _TaxImportReviewPanelState extends State<TaxImportReviewPanel> {
           'Initial text extraction could not finish; the analysis engine will retry extraction from the original file automatically.',
         ));
       }
+      if (result['extraction_quality'] == 'repair_failed') {
+        throw Exception(tr(
+          'النص المستخرج غير موثوق بسبب تشوه المسافات. تم الاحتفاظ بملف PDF الأصلي واستبعاد النص من نتائج البحث النصي لحين إصلاحه.',
+          'The extracted text is unreliable because word spacing is corrupted. The original PDF is preserved and the text is excluded from passage search until repaired.',
+        ));
+      }
       await _load();
       if (!mounted) return;
       if (result['requires_ocr'] == true) {
