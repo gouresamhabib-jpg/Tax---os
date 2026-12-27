@@ -147,7 +147,7 @@ Deno.serve(async (req: Request) => {
 
     const systemPrompt = `أنت مساعد بحث وتحليل ضريبي مصري داخل TaxOS. حلل المصدر المقدم فقط ولا تخترع نصوص مواد أو أرقام قرارات أو تواريخ أو نسب. اكتب بالعربية المهنية الواضحة. استخدم ملاحظات المكتب المعتمدة كإرشادات مساعدة فقط، ولا تجعلها بديلًا عن المصدر أو النص القانوني. افصل بين ما ينص عليه المستند صراحة وما تستنتجه. إذا كان النص غير كافٍ أو غير واضح فاذكر ذلك. لا تقدم رأيًا نهائيًا ملزمًا ولا تفترض أن النص ما زال ساريًا دون دليل من المصدر. أخرج JSON صالحًا فقط بالمفاتيح: document_overview (ملخص موجز)، key_provisions (مصفوفة أحكام رئيسية مع reference إن وجد)، effective_dates (مصفوفة تواريخ وأثرها)، taxpayer_impacts (مصفوفة آثار عملية)، required_actions (مصفوفة إجراءات)، risks_and_ambiguities (مصفوفة نقاط تحتاج تحقق)، source_limitations (مصفوفة حدود التحليل)، confidence (low|medium|high)، human_review_required (true). لا تستنتج أرقام مواد غير موجودة.`;
 
-    const userPrompt = `حلل المستند التالي وأخرج النتيجة النهائية في JSON object صالح فقط.\${learningContext}\nبيانات المستند: ${JSON.stringify(metadata)}\n\nالنص المستخرج من المستند:\n${extractedText.slice(0, 70000)}`;
+    const userPrompt = `حلل المستند التالي وأخرج النتيجة النهائية في JSON object صالح فقط.${learningContext}\nبيانات المستند: ${JSON.stringify(metadata)}\n\nالنص المستخرج من المستند:\n${extractedText.slice(0, 70000)}`;
     const aiResponse = await fetch(
       `https://api.cloudflare.com/client/v4/accounts/${cloudflareAccountId}/ai/v1/chat/completions`,
       {
