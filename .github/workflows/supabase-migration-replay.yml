@@ -72,30 +72,22 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
-          do $
-          begin
-            if taxos_prototype.tax_arabic_normalize('إعفاء') <> taxos_prototype.tax_arabic_normalize('اعفاء') then
-              raise exception 'Arabic alif/hamza normalization failed';
-            end if;
-            if taxos_prototype.tax_arabic_normalize('الضريبة') <> taxos_prototype.tax_arabic_normalize('الضريبه') then
-              raise exception 'Arabic ta-marbuta normalization failed';
-            end if;
-            if taxos_prototype.tax_arabic_normalize('على') <> taxos_prototype.tax_arabic_normalize('علي') then
-              raise exception 'Arabic alif-maqsura normalization failed';
-            end if;
-            if taxos_prototype.tax_arabic_normalize('ضَرِيبَة') <> taxos_prototype.tax_arabic_normalize('ضريبة') then
-              raise exception 'Arabic diacritic normalization failed';
-            end if;
-            if not (
-              taxos_prototype.tax_arabic_to_tsvector('إعفاءات ضريبية')
-              @@ websearch_to_tsquery('simple'::regconfig, taxos_prototype.tax_arabic_normalize('اعفاءات'))
-            ) then
-              raise exception 'Arabic normalized full-text search failed';
-            end if;
-          end;
-          $;
-          SQL
+          normalization_ok="$(psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -c "
+            select
+              taxos_prototype.tax_arabic_normalize('إعفاء') = taxos_prototype.tax_arabic_normalize('اعفاء')
+              and taxos_prototype.tax_arabic_normalize('الضريبة') = taxos_prototype.tax_arabic_normalize('الضريبه')
+              and taxos_prototype.tax_arabic_normalize('على') = taxos_prototype.tax_arabic_normalize('علي')
+              and taxos_prototype.tax_arabic_normalize('ضَرِيبَة') = taxos_prototype.tax_arabic_normalize('ضريبة')
+              and (
+                taxos_prototype.tax_arabic_to_tsvector('إعفاءات ضريبية')
+                @@ websearch_to_tsquery('simple'::regconfig, taxos_prototype.tax_arabic_normalize('اعفاءات'))
+              );
+          ")"
+          if [[ "$normalization_ok" != "t" ]]; then
+            echo "Arabic search normalization assertions failed: $normalization_ok"
+            exit 1
+          fi
+          echo "Arabic search normalization assertions passed."
 
       - name: Report taxos_prototype and Storage schema fingerprint
         shell: bash
