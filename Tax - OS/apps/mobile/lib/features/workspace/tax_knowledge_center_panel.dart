@@ -32,6 +32,12 @@ class TaxKnowledgeCenterPanel extends StatefulWidget {
 class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   final _search = TextEditingController();
+  final _textSearch = TextEditingController();
+  Timer? _textSearchDebounce;
+  List<Map<String, dynamic>> _textSearchResults = [];
+  bool _textSearchLoading = false;
+  String? _textSearchError;
+  int _textSearchRequestId = 0;
   List<Map<String, dynamic>> _types = [];
   List<Map<String, dynamic>> _domains = [];
   List<Map<String, dynamic>> _domainLinks = [];
@@ -82,7 +88,9 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _textSearchDebounce?.cancel();
     _search.dispose();
+    _textSearch.dispose();
     _memoFacts.dispose();
     _memoIssue.dispose();
     _memoRelief.dispose();
@@ -105,6 +113,111 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
   }
 
   static const int _searchPageSize = 100;
+
+  void _onTextSearchChanged(String value) {
+    _textSearchDebounce?.cancel();
+    final requestId = ++_textSearchRequestId;
+    setState(() {
+      _textSearchResults = [];
+      _textSearchError = null;
+      _textSearchLoading = value.trim().isNotEmpty;
+    });
+    if (value.trim().isEmpty) return;
+    _textSearchDebounce = Timer(const Duration(milliseconds: 350), () {
+      _runTextSearch(value.trim(), requestId);
+    });
+  }
+
+  Future<void> _runTextSearch(String query, int requestId) async {
+    try {
+      final response = await _db.rpc('search_tax_knowledge', params: {
+        'p_firm_id': widget.firmId,
+        'p_query': query,
+        'p_limit': 100,
+        'p_offset': 0,
+      });
+      if (!mounted || requestId != _textSearchRequestId) return;
+      setState(() {
+        _textSearchResults = List<Map<String, dynamic>>.from(response as List);
+        _textSearchLoading = false;
+        _textSearchError = null;
+      });
+    } catch (error) {
+      if (!mounted || requestId != _textSearchRequestId) return;
+      setState(() {
+        _textSearchLoading = false;
+        _textSearchError = error.toString();
+      });
+    }
+  }
+
+  Widget _buildTextSearchResults() {
+    if (_textSearchLoading) {
+      return const Expanded(child: Center(child: CircularProgressIndicator()));
+    }
+    if (_textSearchError != null) {
+      return Expanded(child: Center(child: Text(
+        tr('تعذر البحث داخل النصوص: ${_textSearchError!}', 'Text search failed: ${_textSearchError!}'),
+      )));
+    }
+    if (_textSearchResults.isEmpty) {
+      return Expanded(child: Center(child: Text(tr('لا توجد فقرات مطابقة.','No matching passages found.'))));
+    }
+    return Expanded(
+      child: ListView.separated(
+        itemCount: _textSearchResults.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final row = _textSearchResults[index];
+          final kind = row['source_kind']?.toString() ?? 'document';
+          final result = <String, dynamic>{
+            'kind': kind == 'appeal' ? 'appeal' : 'document',
+            'sourceKind': kind,
+            'sourceId': row['source_id'],
+            'id': kind == 'article' ? row['parent_id'] : row['source_id'],
+            'title': row['title'],
+            'reference': row['reference_text'],
+            'snippet': row['snippet'],
+          };
+          final type = kind == 'appeal'
+              ? tr('سابقة / طعن','Appeal precedent')
+              : kind == 'article'
+                  ? tr('مادة قانونية','Legal article')
+                  : tr('نص مستخرج من مستند','Extracted document text');
+          final snippet = row['snippet']?.toString() ?? '';
+          return Card(
+            margin: const EdgeInsets.symmetric(vertical: 5),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(type, style: Theme.of(context).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                SelectableText(
+                  snippet.isEmpty ? tr('لم يتم إرجاع مقتطف نصي لهذه النتيجة.','No text excerpt was returned for this result.') : snippet,
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.6),
+                ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: Text(
+                    [row['title'], row['reference_text']].where((x) => x != null && x.toString().trim().isNotEmpty).join(' • '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  )),
+                  TextButton.icon(
+                    onPressed: () => _openGlobalSearchResult(result),
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: Text(tr('فتح المرجع','Open reference')),
+                  ),
+                ]),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
 
   List<Map<String, dynamic>> _mapGlobalSearchRows(List rows) {
     return rows.map((row) {
@@ -1263,9 +1376,28 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         ]))),
         if (_activeTool == 'articles') Padding(padding: const EdgeInsets.all(12), child: Text(tr('يعرض هذا القسم المصادر التي تحتوي على مواد قانونية مسجلة. افتح المصدر لإضافة مادة أو مراجعة تاريخ سريانها وإصدارها.','This section filters sources with recorded legal articles. Open a source to add an article or review its effective dates and version.'))),
         if (_activeTool == 'search') ...[
-          Padding(padding: const EdgeInsets.all(8), child: Text(tr('بحث شامل داخل النصوص المستخرجة وبيانات المصادر والمواد والطعون المسجلة. النتائج مرتبطة بمراجعها الأصلية؛ ولا يُعد البحث وحده رأياً قانونياً.','Global text search across extracted documents, source metadata, articles and saved appeal cases. Results link back to their references; search alone is not legal advice.'))),
-          if (_search.text.trim().isNotEmpty) _buildGlobalSearchResults()
-          else Expanded(child: Center(child: Text(tr('اكتب كلمة أو عبارة لعرض النتائج من جميع المصادر والطعون.','Enter a word or phrase to search all sources and appeal precedents.')))),
+          Padding(padding: const EdgeInsets.all(8), child: Text(tr('البحث الحالي يعرض المراجع والمستندات المطابقة. استخدم البحث الثاني لعرض الفقرات المطابقة مباشرةً من النصوص.','The existing search lists matching sources. Use the second search to display matching passages directly.'))),
+          TextField(
+            controller: _textSearch,
+            onChanged: _onTextSearchChanged,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.article_search),
+              hintText: tr('ابحث داخل النصوص واعرض الفقرات المطابقة مباشرةً...','Search within text and show matching passages directly...'),
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                onPressed: () {
+                  _textSearch.clear();
+                  _onTextSearchChanged('');
+                },
+                icon: const Icon(Icons.clear),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_textSearch.text.trim().isNotEmpty)
+            _buildTextSearchResults()
+          else
+            Expanded(child: Center(child: Text(tr('اكتب كلمة أو عبارة في شريط البحث النصي لعرض الفقرات المطابقة مع مرجع كل فقرة.','Enter a word or phrase in the text search to see matching passages with their references.')))),
         ] else ...[
         Expanded(child: docs.isEmpty
           ? Center(child: Text(tr('لا توجد مصادر مسجلة لهذا النوع من الضرائب. أضف أول قانون أو تعليمات.','No sources recorded for this tax type yet. Add the first law or instruction.')))
