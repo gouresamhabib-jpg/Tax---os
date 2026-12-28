@@ -236,7 +236,16 @@ Deno.serve(async (req: Request) => {
         .eq("firm_id", firmId)
         .eq("document_id", documentId);
       if (existingError) throw existingError;
-      const existingNumbers = new Set((existingCandidates ?? []).map((row: any) => String(row.article_number)));
+      const { data: existingArticles, error: articlesError } = await admin
+        .from("tax_knowledge_articles")
+        .select("article_number")
+        .eq("firm_id", firmId)
+        .eq("document_id", documentId);
+      if (articlesError) throw articlesError;
+      const existingNumbers = new Set([
+        ...(existingCandidates ?? []).map((row: any) => String(row.article_number)),
+        ...(existingArticles ?? []).map((row: any) => String(row.article_number)),
+      ]);
       const inserts: Array<Record<string, unknown>> = [];
       for (const raw of proposedArticles.slice(0, 100)) {
         if (!raw || typeof raw !== "object") continue;
