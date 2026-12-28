@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'tax_appeal_cases_panel.dart';
 import 'tax_agent_learning_panel.dart';
+import 'tax_knowledge_article_candidates_panel.dart';
 
 import '../../core/config/app_environment.dart';
 
@@ -914,6 +915,25 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                   Expanded(child: Text(tr('ربط حالات المثل والسوابق','Link similar cases & precedents'), style: const TextStyle(fontWeight: FontWeight.bold))),
                   OutlinedButton.icon(onPressed: () => _manageCaseLinks(document), icon: const Icon(Icons.link), label: Text(tr('إدارة الروابط','Manage links'))),
                 ]),
+                const Divider(height: 28),
+                TaxKnowledgeArticleCandidatesPanel(
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  documentId: document['id'].toString(),
+                  canManage: widget.canManage,
+                  onReviewed: () async {
+                    final refreshed = await _db.from('tax_knowledge_articles')
+                        .select('id, article_number, article_title, article_text, effective_from, effective_to, version_label')
+                        .eq('firm_id', widget.firmId)
+                        .eq('document_id', document['id'])
+                        .order('article_number');
+                    refreshDialog(() {
+                      articles
+                        ..clear()
+                        ..addAll(List<Map<String, dynamic>>.from(refreshed));
+                    });
+                  },
+                ),
                 const Divider(height: 28),
                 Row(children: [
                   Expanded(child: Text(tr('مواد القانون المرتبطة','Linked legal articles'), style: const TextStyle(fontWeight: FontWeight.bold))),
