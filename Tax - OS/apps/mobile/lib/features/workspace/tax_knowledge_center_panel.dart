@@ -780,6 +780,16 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         throw Exception(tr('لم يتم حفظ اعتماد المصدر. تحقق من صلاحياتك ثم حاول مرة أخرى.',
             'The source approval was not saved. Check your permissions and try again.'));
       }
+      if (shouldAutoProcess) {
+        // Start processing immediately after the verification update succeeds.
+        // Tax-type relinking is separate and must not block the approval pipeline.
+        await _processApprovedDocument({
+          ...document,
+          'storage_path': newStoragePath ?? document['storage_path'],
+          'extracted_text': newStoragePath != null ? null : document['extracted_text'],
+          'extraction_quality': newStoragePath != null ? 'unknown' : document['extraction_quality'],
+        });
+      }
       await _db.from('tax_knowledge_document_tax_types').delete()
           .eq('firm_id', widget.firmId).eq('document_id', document['id']);
       await _db.from('tax_knowledge_document_tax_types').insert(
@@ -789,14 +799,6 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       );
       await _load();
       _message(tr('تم تحديث المصدر التشريعي.','Legal source updated.'));
-      if (shouldAutoProcess) {
-        await _processApprovedDocument({
-          ...document,
-          'storage_path': newStoragePath ?? document['storage_path'],
-          'extracted_text': newStoragePath != null ? null : document['extracted_text'],
-          'extraction_quality': newStoragePath != null ? 'unknown' : document['extraction_quality'],
-        });
-      }
     } catch (e) { _message(e.toString(), error: true); }
   }
 
