@@ -151,3 +151,4 @@ class _TaxKnowledgeArticleCandidatesPanelState extends State<TaxKnowledgeArticle
       ),
     ],
   );
+}
