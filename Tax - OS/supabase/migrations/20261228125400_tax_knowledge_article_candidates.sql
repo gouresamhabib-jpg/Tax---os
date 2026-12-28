@@ -22,7 +22,7 @@ create table if not exists taxos_prototype.tax_knowledge_article_candidates (
   constraint tax_knowledge_article_candidates_reviewer_fk foreign key (firm_id, reviewed_by_membership_id)
     references taxos_prototype.firm_memberships(firm_id,id) on delete restrict,
   constraint tax_knowledge_article_candidates_approved_article_fk foreign key (firm_id, approved_article_id)
-    references taxos_prototype.tax_knowledge_articles(firm_id,id) on delete restrict,
+    references taxos_prototype.tax_knowledge_articles(firm_id,id) on delete cascade,
   constraint tax_knowledge_article_candidates_review_state_check check (
     (review_status = 'pending' and reviewed_at is null and reviewed_by_membership_id is null and approved_article_id is null)
     or (review_status = 'approved' and reviewed_at is not null and reviewed_by_membership_id is not null and approved_article_id is not null)
