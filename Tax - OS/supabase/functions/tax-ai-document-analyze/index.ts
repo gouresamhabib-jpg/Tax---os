@@ -111,7 +111,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const { data: doc, error: docError } = await admin.from("tax_knowledge_documents")
-      .select("id,firm_id,title,document_type,document_number,document_year,issuing_authority,issued_at,legal_status,source_url,storage_path,extracted_text")
+      .select("id,firm_id,title,document_type,document_number,document_year,issuing_authority,issued_at,legal_status,source_url,storage_path,extracted_text,extraction_quality")
       .eq("firm_id", firmId).eq("id", documentId).single();
     if (docError || !doc) return Response.json({ error: "Document not found" }, { status: 404, headers });
 
@@ -229,7 +229,9 @@ Deno.serve(async (req: Request) => {
     const proposedArticles = Array.isArray(analysis.article_candidates) ? analysis.article_candidates : [];
     delete analysis.article_candidates;
     let candidateCount = 0;
-    if (proposedArticles.length) {
+    const extractionQuality = String(doc.extraction_quality ?? "unknown");
+    const sourceTextIsReviewable = !["needs_repair", "repair_failed"].includes(extractionQuality);
+    if (proposedArticles.length && sourceTextIsReviewable) {
       const { data: existingCandidates, error: existingError } = await admin
         .from("tax_knowledge_article_candidates")
         .select("article_number")
