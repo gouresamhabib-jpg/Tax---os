@@ -748,6 +748,9 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
           fileOptions: const FileOptions(contentType: 'application/pdf', upsert: false),
         );
       }
+      final previousVerification = document['verification_status']?.toString() ?? 'unverified';
+      final shouldAutoProcess = previousVerification == 'unverified' &&
+          const {'verified_copy', 'official_source'}.contains(draft.verificationStatus);
       final changes = <String, dynamic>{
         'document_type': draft.documentType,
         'title': draft.title,
@@ -764,9 +767,18 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         'updated_by_membership_id': widget.membershipId,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
-      if (newStoragePath != null) changes['storage_path'] = newStoragePath;
-      await _db.from('tax_knowledge_documents').update(changes)
-          .eq('firm_id', widget.firmId).eq('id', document['id']);
+      if (newStoragePath != null) {
+        changes['storage_path'] = newStoragePath;
+        changes['extracted_text'] = null;
+        changes['extraction_quality'] = 'unknown';
+      }
+      final updatedDocument = await _db.from('tax_knowledge_documents').update(changes)
+          .eq('firm_id', widget.firmId).eq('id', document['id'])
+          .select('id').maybeSingle();
+      if (updatedDocument == null) {
+        throw Exception(tr('لم يتم حفظ اعتماد المصدر. تحقق من صلاحياتك ثم حاول مرة أخرى.',
+            'The source approval was not saved. Check your permissions and try again.'));
+      }
       await _db.from('tax_knowledge_document_tax_types').delete()
           .eq('firm_id', widget.firmId).eq('document_id', document['id']);
       await _db.from('tax_knowledge_document_tax_types').insert(
@@ -776,7 +788,81 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
       );
       await _load();
       _message(tr('تم تحديث المصدر التشريعي.','Legal source updated.'));
+      if (shouldAutoProcess) {
+        await _processApprovedDocument({
+          ...document,
+          'storage_path': newStoragePath ?? document['storage_path'],
+          'extracted_text': newStoragePath != null ? null : document['extracted_text'],
+          'extraction_quality': newStoragePath != null ? 'unknown' : document['extraction_quality'],
+        });
+      }
     } catch (e) { _message(e.toString(), error: true); }
+  }
+
+  Future<void> _processApprovedDocument(Map<String, dynamic> document) async {
+    final storagePath = document['storage_path']?.toString() ?? '';
+    final isPdf = storagePath.toLowerCase().endsWith('.pdf');
+    final currentText = document['extracted_text']?.toString().trim() ?? '';
+    final needsRepair = document['extraction_quality'] == 'needs_repair';
+    try {
+      _message(tr('تم اعتماد المصدر. جارٍ استخراج النص وتحليل المستند تلقائيًا...',
+          'Source approved. Extracting text and running AI analysis...'));
+      if (isPdf && (currentText.isEmpty || needsRepair)) {
+        if (needsRepair) {
+          // Clear any stale pagination marker so a forced repair starts at page one.
+          await _db.from('tax_knowledge_documents').update({'summary': null})
+              .eq('firm_id', widget.firmId).eq('id', document['id']);
+        }
+        var done = false;
+        var batches = 0;
+        Map<String, dynamic> extractionResult = {};
+        while (!done && batches < 260) {
+          final response = await Supabase.instance.client.functions.invoke(
+            'tax-document-extract',
+            body: {
+              'firm_id': widget.firmId,
+              'document_id': document['id'],
+              if (needsRepair && batches == 0) 'force_reprocess': true,
+            },
+          );
+          if (response.status < 200 || response.status >= 300) {
+            final data = response.data;
+            throw Exception(data is Map ? (data['error'] ?? data).toString() : data.toString());
+          }
+          extractionResult = Map<String, dynamic>.from(response.data as Map);
+          done = extractionResult['done'] == true;
+          batches++;
+        }
+        if (!done) {
+          throw Exception(tr('تجاوز استخراج النص الحد المسموح من الدفعات. أعد المحاولة لاحقًا.',
+              'Text extraction exceeded the supported batch limit. Please retry later.'));
+        }
+      } else if (currentText.isEmpty) {
+        throw Exception(tr('تم اعتماد المصدر، لكن لا يوجد PDF أو نص مستخرج يمكن تحليله.',
+            'The source was approved, but there is no PDF or extracted text to analyze.'));
+      }
+
+      final analysis = await Supabase.instance.client.functions.invoke(
+        'tax-ai-document-analyze',
+        body: {'firm_id': widget.firmId, 'document_id': document['id']},
+      );
+      if (analysis.status < 200 || analysis.status >= 300) {
+        final data = analysis.data;
+        throw Exception(data is Map ? (data['error'] ?? data).toString() : data.toString());
+      }
+      final result = Map<String, dynamic>.from(analysis.data as Map);
+      final count = (result['article_candidates_created'] as num?)?.toInt() ?? 0;
+      await _load();
+      _message(tr(
+        'اكتمل الاستخراج والتحليل تلقائيًا. اقتراحات المواد الجديدة: $count. راجعها قبل اعتمادها.',
+        'Automatic extraction and analysis completed. New article suggestions: $count. Review them before approval.',
+      ));
+    } catch (e) {
+      _message(tr(
+        'تم حفظ اعتماد المصدر، لكن تعذر إكمال الاستخراج أو التحليل تلقائيًا: $e',
+        'Source approval was saved, but automatic extraction or analysis failed: $e',
+      ), error: true);
+    }
   }
 
   Future<void> _showDocument(Map<String, dynamic> document) async {
