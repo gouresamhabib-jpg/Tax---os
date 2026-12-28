@@ -559,9 +559,9 @@ class _AppealCaseKnowledgeSourcesState extends State<_AppealCaseKnowledgeSources
       final result=await showDialog<Map<String,String>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,sd)=>AlertDialog(
         title:Text(tr('ربط مصدر قانوني بالحالة','Link legal source')),
         content:SizedBox(width:540,child:Column(mainAxisSize:MainAxisSize.min,children:[
-          DropdownButtonFormField<String>(value:chosen,isExpanded:true,decoration:InputDecoration(labelText:tr('المصدر','Source')),items:opts.map((o)=>DropdownMenuItem(value:o['key'] as String,child:Text(o['label'] as String,overflow:TextOverflow.ellipsis))).toList(),onChanged:(v){if(v!=null)sd(()=>chosen=v);}),
+          DropdownButtonFormField<String>(initialValue:chosen,isExpanded:true,decoration:InputDecoration(labelText:tr('المصدر','Source')),items:opts.map((o)=>DropdownMenuItem(value:o['key'] as String,child:Text(o['label'] as String,overflow:TextOverflow.ellipsis))).toList(),onChanged:(v){if(v!=null)sd(()=>chosen=v);}),
           const SizedBox(height:10),
-          DropdownButtonFormField<String>(value:rel,decoration:InputDecoration(labelText:tr('طبيعة الارتباط','Relationship')),items:rels.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(ar?e.value:relEn(e.key)))).toList(),onChanged:(v){if(v!=null)sd(()=>rel=v);}),
+          DropdownButtonFormField<String>(initialValue:rel,decoration:InputDecoration(labelText:tr('طبيعة الارتباط','Relationship')),items:rels.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(ar?e.value:relEn(e.key)))).toList(),onChanged:(v){if(v!=null)sd(()=>rel=v);}),
           const SizedBox(height:10),TextField(controller:notes,maxLines:2,decoration:InputDecoration(labelText:tr('ملاحظات','Notes'),border:const OutlineInputBorder())),
         ])),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إلغاء','Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,{'key':chosen,'rel':rel,'notes':notes.text.trim()}),child:Text(tr('ربط','Link')))]
