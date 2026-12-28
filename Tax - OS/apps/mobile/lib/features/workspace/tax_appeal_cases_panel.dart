@@ -548,7 +548,7 @@ class _AppealCaseKnowledgeSourcesState extends State<_AppealCaseKnowledgeSources
   String docLabel(Map d)=>[d['title']??'',if(d['document_number']!=null)'No. '+d['document_number'].toString(),if(d['document_year']!=null)d['document_year'].toString()].join(' — ');
   Future<void> add() async{
     try{
-      final raw=await _db.from('tax_knowledge_documents').select('id,title,document_type,document_number,document_year,legal_status,source_url,verification_status').eq('firm_id',widget.firmId).in('verification_status',['verified_copy','official_source']).order('title').limit(500);
+      final raw=await _db.from('tax_knowledge_documents').select('id,title,document_type,document_number,document_year,legal_status,source_url,verification_status').eq('firm_id',widget.firmId).inFilter('verification_status',['verified_copy','official_source']).order('title').limit(500);
       final docs=List<Map<String,dynamic>>.from(raw).where((d){final type=(d['document_type']??'').toString().toLowerCase();final title=(d['title']??'').toString().toLowerCase();final url=(d['source_url']??'').toString().toLowerCase();final invoiceOrReceipt=type.contains('invoice')||type.contains('receipt')||title.contains('فاتور')||title.contains('ايصال')||title.contains('e-invoice')||title.contains('e-receipt')||title.contains('electronic invoice')||title.contains('electronic receipt')||url.contains('e-invoice')||url.contains('e-receipt');return !invoiceOrReceipt;}).toList();
       final arRaw=await _db.from('tax_knowledge_articles').select('id,document_id,article_number,article_title,article_text').eq('firm_id',widget.firmId).limit(1000);
       final arts=List<Map<String,dynamic>>.from(arRaw).where((a)=>docs.any((d)=>d['id'].toString()==a['document_id'].toString())).toList();
