@@ -60,7 +60,7 @@ declare
   v_article_id uuid;
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if p_action not in ('approve','reject') then raise exception 'Action must be approve or reject'; end if;
+  if p_action is null or p_action not in ('approve','reject') then raise exception 'Action must be approve or reject'; end if;
   select c.* into v_candidate from taxos_prototype.tax_knowledge_article_candidates c
   where c.id = p_candidate_id for update;
   if not found then raise exception 'Article candidate not found'; end if;
