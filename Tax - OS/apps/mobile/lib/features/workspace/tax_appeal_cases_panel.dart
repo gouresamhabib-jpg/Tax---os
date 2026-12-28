@@ -111,6 +111,8 @@ class _TaxAppealCasesPanelState extends State<TaxAppealCasesPanel> {
         builder: (_) => _AppealCaseDetails(
           locale: widget.locale, row: row,
           documents: List<Map<String, dynamic>>.from(documents),
+          firmId: widget.firmId, membershipId: widget.membershipId,
+          canManage: widget.canManage,
           onEdit: () { Navigator.pop(context); _edit(row); },
           onUpload: () { Navigator.pop(context); _uploadCaseDocument(row); },
           onOpen: _openCaseDocument,
@@ -442,11 +444,14 @@ String _formatAttachmentSize(int? bytes) {
 class _AppealCaseDetails extends StatelessWidget {
   const _AppealCaseDetails({
     required this.locale, required this.row, required this.documents,
+    required this.firmId, required this.membershipId, required this.canManage,
     required this.onEdit, required this.onUpload, required this.onOpen,
   });
   final String locale;
   final Map<String, dynamic> row;
   final List<Map<String, dynamic>> documents;
+  final String firmId, membershipId;
+  final bool canManage;
   final VoidCallback onEdit;
   final VoidCallback onUpload;
   final ValueChanged<String> onOpen;
@@ -478,6 +483,9 @@ class _AppealCaseDetails extends StatelessWidget {
           const SizedBox(height: 3), SelectableText(entry.value!), const SizedBox(height: 12),
         ],
         const Divider(height: 26),
+        _AppealCaseKnowledgeSources(locale: locale, firmId: firmId,
+          membershipId: membershipId, caseId: row['id'].toString(), canManage: canManage),
+        const Divider(height: 26),
         Row(children: [
           Expanded(child: Text(tr('المستندات والمرفقات', 'Documents and attachments'),
             style: const TextStyle(fontWeight: FontWeight.bold))),
@@ -504,4 +512,87 @@ class _AppealCaseDetails extends StatelessWidget {
       ],
     );
   }
+}
+
+
+class _AppealCaseKnowledgeSources extends StatefulWidget {
+  const _AppealCaseKnowledgeSources({required this.locale,required this.firmId,required this.membershipId,required this.caseId,required this.canManage});
+  final String locale,firmId,membershipId,caseId;
+  final bool canManage;
+  @override State<_AppealCaseKnowledgeSources> createState()=>_AppealCaseKnowledgeSourcesState();
+}
+class _AppealCaseKnowledgeSourcesState extends State<_AppealCaseKnowledgeSources>{
+  late final _db=Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
+  late Future<List<Map<String,dynamic>>> _future=_load();
+  bool get ar=>widget.locale=='ar';
+  String tr(String a,String e)=>ar?a:e;
+  static const rels={'legal_basis':'أساس قانوني','interpretation':'تفسير','procedure':'إجراء','similar_reference':'سابقة مؤيدة','contrary_reference':'سابقة مخالفة'};
+  String relEn(String k)=>switch(k){'legal_basis'=>'Legal basis','interpretation'=>'Interpretation','procedure'=>'Procedure','similar_reference'=>'Supporting precedent','contrary_reference'=>'Contrary precedent',_=>k};
+  Future<List<Map<String,dynamic>>> _load() async{
+    final rows=await _db.from('tax_appeal_case_knowledge_links').select().eq('firm_id',widget.firmId).eq('appeal_case_id',widget.caseId).order('created_at',ascending:false);
+    final out=<Map<String,dynamic>>[];
+    for(final l in List<Map<String,dynamic>>.from(rows)){
+      Map<String,dynamic>? d,a;
+      if(l['knowledge_document_id']!=null){
+        final x=await _db.from('tax_knowledge_documents').select('id,title,document_number,document_year,legal_status,source_url').eq('firm_id',widget.firmId).eq('id',l['knowledge_document_id']).maybeSingle();
+        if(x!=null)d=Map<String,dynamic>.from(x);
+      }
+      if(l['knowledge_article_id']!=null){
+        final x=await _db.from('tax_knowledge_articles').select('id,document_id,article_number,article_title,article_text').eq('firm_id',widget.firmId).eq('id',l['knowledge_article_id']).maybeSingle();
+        if(x!=null){a=Map<String,dynamic>.from(x);final p=await _db.from('tax_knowledge_documents').select('id,title,document_number,document_year,legal_status,source_url').eq('firm_id',widget.firmId).eq('id',a['document_id']).maybeSingle();if(p!=null)d=Map<String,dynamic>.from(p);}
+      }
+      out.add({'link':l,'doc':d,'article':a});
+    }return out;
+  }
+  void refresh()=>setState(()=>_future=_load());
+  String docLabel(Map d)=>[d['title']??'',if(d['document_number']!=null)'No. '+d['document_number'].toString(),if(d['document_year']!=null)d['document_year'].toString()].join(' — ');
+  Future<void> add() async{
+    try{
+      final raw=await _db.from('tax_knowledge_documents').select('id,title,document_type,document_number,document_year,legal_status,source_url,verification_status').eq('firm_id',widget.firmId).eq('verification_status','verified').order('title').limit(500);
+      final docs=List<Map<String,dynamic>>.from(raw).where((d){final t=(d['document_type']??'').toString().toLowerCase();return !t.contains('invoice')&&!t.contains('receipt');}).toList();
+      final arRaw=await _db.from('tax_knowledge_articles').select('id,document_id,article_number,article_title,article_text').eq('firm_id',widget.firmId).limit(1000);
+      final arts=List<Map<String,dynamic>>.from(arRaw).where((a)=>docs.any((d)=>d['id'].toString()==a['document_id'].toString())).toList();
+      if(!mounted)return;
+      if(docs.isEmpty){msg(tr('لا توجد مصادر قانونية معتمدة متاحة. اعتمد المستند أولًا من مركز الأبحاث.','No verified legal sources are available. Verify a document in Research Center first.'),true);return;}
+      final opts=<Map<String,dynamic>>[...docs.map((d)=>{'key':'doc:'+d['id'].toString(),'label':docLabel(d),'doc':d}),...arts.map((a){final d=docs.firstWhere((x)=>x['id'].toString()==a['document_id'].toString());return {'key':'article:'+a['id'].toString(),'label':docLabel(d)+' — '+tr('مادة','Article')+' '+a['article_number'].toString(),'doc':d,'article':a};})];
+      var chosen=opts.first['key'] as String;var rel='legal_basis';final notes=TextEditingController();
+      final result=await showDialog<Map<String,String>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,sd)=>AlertDialog(
+        title:Text(tr('ربط مصدر قانوني بالحالة','Link legal source')),
+        content:SizedBox(width:540,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          DropdownButtonFormField<String>(value:chosen,isExpanded:true,decoration:InputDecoration(labelText:tr('المصدر','Source')),items:opts.map((o)=>DropdownMenuItem(value:o['key'] as String,child:Text(o['label'] as String,overflow:TextOverflow.ellipsis))).toList(),onChanged:(v){if(v!=null)sd(()=>chosen=v);}),
+          const SizedBox(height:10),
+          DropdownButtonFormField<String>(value:rel,decoration:InputDecoration(labelText:tr('طبيعة الارتباط','Relationship')),items:rels.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(ar?e.value:relEn(e.key)))).toList(),onChanged:(v){if(v!=null)sd(()=>rel=v);}),
+          const SizedBox(height:10),TextField(controller:notes,maxLines:2,decoration:InputDecoration(labelText:tr('ملاحظات','Notes'),border:const OutlineInputBorder())),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إلغاء','Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,{'key':chosen,'rel':rel,'notes':notes.text.trim()}),child:Text(tr('ربط','Link')))]
+      )));
+      notes.dispose();if(result==null)return;
+      final o=opts.firstWhere((x)=>x['key']==result['key']);final isArt=chosen.startsWith('article:');
+      await _db.from('tax_appeal_case_knowledge_links').insert({'firm_id':widget.firmId,'appeal_case_id':widget.caseId,'knowledge_document_id':isArt?null:(o['doc'] as Map)['id'],'knowledge_article_id':isArt?(o['article'] as Map)['id']:null,'relation_type':result['rel'],'notes':(result['notes']??'').isEmpty?null:result['notes'],'created_by_membership_id':widget.membershipId});
+      refresh();msg(tr('تم ربط المصدر القانوني.','Legal source linked.'),false);
+    }on PostgrestException catch(e){msg(e.message,true);}catch(e){msg(e.toString(),true);}
+  }
+  Future<void> remove(String id) async{
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(tr('إزالة الربط؟','Remove link?')),content:Text(tr('سيتم إزالة الارتباط فقط دون حذف المصدر.','Only the link is removed; the source is preserved.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إزالة','Remove')))]));
+    if(yes!=true)return;try{await _db.from('tax_appeal_case_knowledge_links').delete().eq('firm_id',widget.firmId).eq('appeal_case_id',widget.caseId).eq('id',id);refresh();}catch(e){msg(e.toString(),true);}
+  }
+  Future<void> showSource(Map<String,dynamic> item) async{
+    final d=item['doc'] as Map<String,dynamic>?;final a=item['article'] as Map<String,dynamic>?;if(d==null&&a==null)return;
+    final body=[if(d!=null)docLabel(d),if(d?['legal_status']!=null)tr('الحالة القانونية: ','Legal status: ')+d!['legal_status'].toString(),if(a?['article_text']!=null)a!['article_text'].toString()].join('\n\n');
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(a==null?(d?['title']??'').toString():tr('المادة ','Article ')+a['article_number'].toString()),content:SizedBox(width:600,child:SingleChildScrollView(child:SelectableText(body))),actions:[if((d?['source_url']??'').toString().isNotEmpty)TextButton.icon(onPressed:()=>launchUrl(Uri.parse(d!['source_url'].toString()),mode:LaunchMode.externalApplication),icon:const Icon(Icons.open_in_new),label:Text(tr('فتح المصدر الأصلي','Open original source'))),TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close')))]));
+  }
+  void msg(String s,bool error){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s),backgroundColor:error?Theme.of(context).colorScheme.error:null));}
+  @override Widget build(BuildContext context)=>FutureBuilder<List<Map<String,dynamic>>>(future:_future,builder:(context,s){
+    if(s.connectionState!=ConnectionState.done)return const LinearProgressIndicator();if(s.hasError)return Text(tr('تعذر تحميل المصادر المرتبطة.','Could not load linked sources.'));
+    final items=s.data??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Expanded(child:Text(tr('المصادر القانونية المرتبطة','Linked legal sources'),style:const TextStyle(fontWeight:FontWeight.bold))),if(widget.canManage)TextButton.icon(onPressed:add,icon:const Icon(Icons.add_link),label:Text(tr('ربط مصدر','Link source')))]),
+      if(items.isEmpty)Text(tr('لا توجد مصادر مرتبطة بهذه الحالة.','No legal sources linked to this case.')),
+      for(final item in items)Builder(builder:(context){
+        final l=item['link'] as Map<String,dynamic>;final d=item['doc'] as Map<String,dynamic>?;final a=item['article'] as Map<String,dynamic>?;
+        final title=a==null?(d?['title']??tr('مصدر غير متاح','Unavailable source')).toString():tr('المادة ','Article ')+a['article_number'].toString()+' — '+(a['article_title']??d?['title']??'').toString();
+        final r=rels[l['relation_type']]??l['relation_type'].toString();
+        return ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:const Icon(Icons.menu_book_outlined),title:Text(title),subtitle:Text((ar?r:relEn(l['relation_type'].toString()))+((l['notes']??'').toString().isEmpty?'':' • '+l['notes'].toString())),onTap:()=>showSource(item),trailing:widget.canManage?IconButton(tooltip:tr('إزالة الربط','Remove link'),onPressed:()=>remove(l['id'].toString()),icon:const Icon(Icons.link_off)):null);
+      }),
+    ]);
+  });
 }
