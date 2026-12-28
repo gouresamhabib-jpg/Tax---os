@@ -749,8 +749,9 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
         );
       }
       final previousVerification = document['verification_status']?.toString() ?? 'unverified';
-      final shouldAutoProcess = previousVerification == 'unverified' &&
-          const {'verified_copy', 'official_source'}.contains(draft.verificationStatus);
+      final isVerifiedNow = const {'verified_copy', 'official_source'}.contains(draft.verificationStatus);
+      final shouldAutoProcess = isVerifiedNow &&
+          (previousVerification == 'unverified' || newStoragePath != null);
       final changes = <String, dynamic>{
         'document_type': draft.documentType,
         'title': draft.title,
