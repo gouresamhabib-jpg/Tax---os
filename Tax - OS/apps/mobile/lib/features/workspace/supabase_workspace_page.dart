@@ -1740,8 +1740,8 @@ class _TasksPanelState extends State<_TasksPanel> {
 
   @override
   Widget build(BuildContext context) => _PanelFrame(
-    title: tr('مهام المكتب', 'Office tasks'),
-    subtitle: tr('تابع مهام كل موظف، المتأخر، المستحق قريبًا، وما ينتظر المراجعة.', 'Track each employee, overdue work, upcoming deadlines, and review items.'),
+    title: tr('المهام الضريبية', 'Tax tasks'),
+    subtitle: tr('تابع مهام الضرائب لكل موظف، والمتأخر، والمستحق قريبًا، وما ينتظر المراجعة.', 'Track tax tasks by employee, including overdue work, upcoming deadlines, and items awaiting review.'),
     action: widget.canManage ? FilledButton.icon(onPressed: widget.onAdd, icon: const Icon(Icons.add), label: Text(tr('إضافة مهمة', 'Add task'))) : null,
     child: FutureBuilder<List<Map<String, dynamic>>>(
       future: Future.wait([widget.tasksFuture, widget.clientsFuture, widget.membersFuture]).then((values) => values[0]),
