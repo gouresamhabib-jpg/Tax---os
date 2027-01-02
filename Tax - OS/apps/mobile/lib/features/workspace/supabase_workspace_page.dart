@@ -571,6 +571,9 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           ),
         ],
       ),
+          ),
+        ],
+      ),
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
