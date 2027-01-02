@@ -78,6 +78,13 @@ class _AppShellState extends State<AppShell> {
           ],
         ),
         actions: [
+          if (_selectedPage != null)
+            TextButton.icon(
+              key: const ValueKey('back_to_workspace'),
+              onPressed: () => setState(() => _selectedPage = null),
+              icon: const Icon(Icons.arrow_back, size: 18),
+              label: Text(tr('backToWorkspace')),
+            ),
           if (widget.onSignOut == null) ...[
             _DemoBadge(label: tr('demo')),
             const SizedBox(width: 6),
