@@ -278,6 +278,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       1: [6, 7, 2, 3, 8],
       2: [4, 5, 9, 10, 11, 2, 3, 8],
       3: [12, 1, 2, 3, 6, 7, 8],
+      4: [1, 2],
     };
     final allDestinations = [
       NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
@@ -301,6 +302,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       (tr('المراجعة', 'Audit'), Icons.fact_check_outlined),
       (tr('الضرائب', 'Tax'), Icons.receipt_long_outlined),
       (tr('تأسيس وتعديل الشركات', 'Corporate'), Icons.apartment_outlined),
+      (tr('العملاء والمهام', 'Clients & Tasks'), Icons.workspaces_outline),
     ];
     return Scaffold(
       appBar: AppBar(
