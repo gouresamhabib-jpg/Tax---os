@@ -269,6 +269,55 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     });
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    const workspacePageIndices = <int, List<int>>{
+      0: [0, 1, 2, 3, 6, 7, 8],
+      1: [6, 7, 2, 3, 8],
+      2: [4, 5, 9, 10, 11, 2, 3, 8],
+      3: [1, 2, 3, 6, 7, 8],
+    };
+    final allDestinations = [
+      NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
+      NavigationDestination(icon: const Icon(Icons.people_alt_outlined), label: tr('العملاء', 'Clients')),
+      NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام', 'Tasks')),
+      NavigationDestination(icon: const Icon(Icons.groups_outlined), label: tr('الفريق', 'Team')),
+      NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), label: tr('الالتزامات', 'Obligations')),
+      NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
+      NavigationDestination(icon: const Icon(Icons.assessment_outlined), label: tr('التقارير', 'Reports')),
+      NavigationDestination(icon: const Icon(Icons.folder_copy_outlined), label: tr('المستندات', 'Documents')),
+      NavigationDestination(icon: const Icon(Icons.calendar_month_outlined), label: tr('التقويم', 'Calendar')),
+      NavigationDestination(icon: const Icon(Icons.gavel_outlined), label: tr('مكتبة الطعون', 'Appeal cases')),
+      NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr('مركز الأبحاث', 'Research center')),
+      NavigationDestination(icon: const Icon(Icons.cloud_download_outlined), label: tr('مصادر الاستيراد', 'Source imports')),
+    ];
+    final visiblePageIndices = workspacePageIndices[_selectedWorkspaceIndex]!;
+    final destinations = visiblePageIndices.map((index) => allDestinations[index]).toList();
+    final workspaces = [
+      (tr('المحاسبة', 'Accounting'), Icons.account_balance_outlined),
+      (tr('المراجعة', 'Audit'), Icons.fact_check_outlined),
+      (tr('الضرائب', 'Tax'), Icons.receipt_long_outlined),
+      (tr('تأسيس وتعديل الشركات', 'Corporate'), Icons.apartment_outlined),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.firmName, style: const TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          FutureBuilder<int>(
+            future: _unreadNotificationsFuture,
+            builder: (context, snapshot) => IconButton(
+              tooltip: tr('الإشعارات', 'Notifications'),
+              onPressed: _openNotifications,
+              icon: _notificationIcon(snapshot.data ?? 0),
+            ),
+          ),
+          IconButton(tooltip: tr('تحديث', 'Refresh'), onPressed: _refresh, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: tr('تغيير اللغة', 'Change language'), onPressed: widget.onToggleLocale, icon: const Icon(Icons.language)),
+          IconButton(tooltip: tr('تسجيل الخروج', 'Sign out'), onPressed: () => Supabase.instance.client.auth.signOut(), icon: const Icon(Icons.logout)),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: Column(
         children: [
           Material(
@@ -311,9 +360,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
             child: IndexedStack(
               index: _selectedIndex,
               children: [
-                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1;
-                                  _selectedWorkspaceIndex = 0; _selectedWorkspaceIndex = 0; }), onOpenTasks: () => setState(() { _selectedIndex = 2;
-                                  _selectedWorkspaceIndex = 0; _selectedWorkspaceIndex = 0; }), onRefresh: _refresh),
+                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }), onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 0; }), onRefresh: _refresh),
                 _ClientsPanel(
                   locale: widget.locale,
                   clientsFuture: _clientsFuture,
@@ -328,6 +375,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _filingClientFilterId = clientId;
                     _filingPeriodFilterId = null;
                     _selectedIndex = 5;
+                  _selectedWorkspaceIndex = 2;
                     _selectedWorkspaceIndex = 2;
                   }),
                 ),
@@ -913,6 +961,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 setState(() {
                                   _selectedTaskId = task['id'] as String;
                                   _selectedIndex = 2;
+                                  _selectedWorkspaceIndex = 0;
                                 });
                               },
                               leading: const Icon(Icons.task_alt_outlined),
