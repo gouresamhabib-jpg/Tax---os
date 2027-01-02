@@ -468,7 +468,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   membershipId: widget.membershipId,
                   canManage: _canManage,
                   onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 2; }),
-                  onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }),
+                  onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 4; }),
                   onRefreshWorkspace: _refresh,
                   filterClientId: _filingClientFilterId,
                   filterPeriodId: _filingPeriodFilterId,
