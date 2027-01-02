@@ -365,7 +365,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
             child: IndexedStack(
               index: _selectedIndex,
               children: [
-                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }), onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 2; }), onRefresh: _refresh),
+                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 4; }), onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 2; }), onRefresh: _refresh),
                 _ClientsPanel(
                   locale: widget.locale,
                   clientsFuture: _clientsFuture,
@@ -467,7 +467,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
-                  onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 0; }),
+                  onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 2; }),
                   onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }),
                   onRefreshWorkspace: _refresh,
                   filterClientId: _filingClientFilterId,
@@ -979,7 +979,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 setState(() {
                                   _selectedTaskId = task['id'] as String;
                                   _selectedIndex = 2;
-                                  _selectedWorkspaceIndex = 0;
+                                  _selectedWorkspaceIndex = 2;
                                 });
                               },
                               leading: const Icon(Icons.task_alt_outlined),
@@ -1502,6 +1502,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 _selectedWorkspaceIndex = 2;
                               } else {
                                 _selectedIndex = 2;
+                                _selectedWorkspaceIndex = 2;
                               }
                             });
                             _refresh();
