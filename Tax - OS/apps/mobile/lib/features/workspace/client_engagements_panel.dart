@@ -5,9 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/app_environment.dart';
 
 class ClientEngagementsPanel extends StatefulWidget {
-  const ClientEngagementsPanel({required this.locale, required this.firmId, required this.membershipId, required this.canManage, this.serviceAreaFilter, super.key});
+  const ClientEngagementsPanel({required this.locale, required this.firmId, required this.membershipId, required this.canManage, this.serviceAreaFilter, this.clientIdFilter, this.onClearClientFilter, super.key});
   final String locale, firmId, membershipId;
-  final String? serviceAreaFilter;
+  final String? serviceAreaFilter, clientIdFilter;
+  final VoidCallback? onClearClientFilter;
   final bool canManage;
   @override State<ClientEngagementsPanel> createState() => _ClientEngagementsPanelState();
 }
@@ -42,7 +43,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
   void _msg(String s,{bool error=false}){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s),backgroundColor:error?Theme.of(context).colorScheme.error:null));}
   Future<void> _create(_Data data) async {
     if(data.clients.isEmpty||data.members.isEmpty){_msg(tr('أضف عميلًا وعضوًا بالمكتب أولًا.','Add a client and an office member first.'),error:true);return;}
-    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:widget.serviceAreaFilter??(_serviceArea=='all'?'tax':_serviceArea)));
+    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:widget.serviceAreaFilter??(_serviceArea=='all'?'tax':_serviceArea),initialClientId:widget.clientIdFilter));
     if(d==null)return;
     try{
       final row=await _db.from('client_engagements').insert({
@@ -59,7 +60,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
     }on PostgrestException catch(e){_msg(e.message,error:true);}
   }
   Future<void> _edit(_Data data,Map<String,dynamic> row) async {
-    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:row['service_area'] as String? ?? 'tax',row:row));
+    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:row['service_area'] as String? ?? 'tax',initialClientId:row['client_id'] as String?,row:row));
     if(d==null)return;
     try{
       await _db.from('client_engagements').update({
@@ -183,12 +184,13 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
     final data=s.data!;
     final clients={for(final x in data.clients)x['id'] as String:x['display_name'] as String};
     final members={for(final x in data.members)x['membership_id'] as String:x['display_name'] as String};
-    final rows=data.rows.where((x){final hay=[x['title'],x['reference_number'],x['tax_year'],x['scope'],x['description'],clients[x['client_id']]].whereType<Object>().join(' ').toLowerCase();final area=widget.serviceAreaFilter??_serviceArea;return (area=='all'||x['service_area']==area)&&(_type=='all'||x['engagement_type']==_type)&&(_status=='all'||x['status']==_status)&&hay.contains(_search.toLowerCase());}).toList();
+    final rows=data.rows.where((x){final hay=[x['title'],x['reference_number'],x['tax_year'],x['scope'],x['description'],clients[x['client_id']]].whereType<Object>().join(' ').toLowerCase();final area=widget.serviceAreaFilter??_serviceArea;return (area=='all'||x['service_area']==area)&&(widget.clientIdFilter==null||x['client_id']==widget.clientIdFilter)&&(_type=='all'||x['engagement_type']==_type)&&(_status=='all'||x['status']==_status)&&hay.contains(_search.toLowerCase());}).toList();
     final open=rows.where((x)=>!{'completed','cancelled'}.contains(x['status'])).length;
     final overdue=rows.where((x){final d=DateTime.tryParse(x['due_date']?.toString()??'');return d!=null&&d.isBefore(DateTime.now())&&!{'completed','cancelled'}.contains(x['status']);}).length;
     return SingleChildScrollView(padding:const EdgeInsets.all(24),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1180),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(tr('ملفات الأعمال والخدمات','Engagements & services'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),Text(tr('ملف موحد لكل خدمة يقدمها المكتب، مرتبط بالعميل والمهام والمستندات وسجل الإجراءات.','One engagement record per office service, linked to the client, tasks, documents and activity history.'))])),if(widget.canManage)FilledButton.icon(onPressed:()=>_create(data),icon:const Icon(Icons.add),label:Text(tr('فتح ملف عمل','New engagement')))]),
       const SizedBox(height:14),
+      if(widget.clientIdFilter!=null)Padding(padding:const EdgeInsets.only(bottom:10),child:Row(children:[Expanded(child:Text(tr('عرض ملفات العميل: ','Showing engagements for: ')+(clients[widget.clientIdFilter]??''),style:const TextStyle(fontWeight:FontWeight.w700))),TextButton.icon(onPressed:widget.onClearClientFilter,icon:const Icon(Icons.filter_alt_off),label:Text(tr('عرض كل العملاء','Show all clients')))])),
       Wrap(spacing:8,children:[Chip(label:Text(tr('إجمالي الملفات: ','Total: ')+rows.length.toString())),Chip(label:Text(tr('مفتوحة: ','Open: ')+open.toString())),Chip(avatar:const Icon(Icons.warning_amber,size:16),label:Text(tr('متأخرة: ','Overdue: ')+overdue.toString()))]),
       const SizedBox(height:12),
       TextField(decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('ابحث بالعميل أو الملف أو المرجع','Search client, file or reference'),border:const OutlineInputBorder()),onChanged:(v)=>setState(()=>_search=v)),
@@ -218,7 +220,7 @@ class _Draft{
   final String client,serviceArea,type,title,reference,year,status,scope,description,notes;final DateTime start;final DateTime? due;final String? assignee,reviewer;
 }
 class _Form extends StatefulWidget{
-  const _Form({required this.locale,required this.data,required this.initialServiceArea,this.row});final String locale,initialServiceArea;final _Data data;final Map<String,dynamic>? row;
+  const _Form({required this.locale,required this.data,required this.initialServiceArea,this.initialClientId,this.row});final String locale,initialServiceArea;final String? initialClientId;final _Data data;final Map<String,dynamic>? row;
   @override State<_Form> createState()=>_FormState();
 }
 class _FormState extends State<_Form>{
@@ -240,7 +242,7 @@ class _FormState extends State<_Form>{
   @override
   void initState() {
     super.initState();
-    _client = widget.row?['client_id'] as String? ?? widget.data.clients.first['id'] as String;
+    _client = widget.row?['client_id'] as String? ?? widget.initialClientId ?? widget.data.clients.first['id'] as String;
     _serviceArea = widget.row?['service_area'] as String? ?? widget.initialServiceArea;
     _type = widget.row?['engagement_type'] as String? ?? _FormState.typesForArea(_serviceArea).first;
     _status = widget.row?['status'] as String? ?? 'new';

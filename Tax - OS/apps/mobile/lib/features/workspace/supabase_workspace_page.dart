@@ -51,6 +51,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   String? _filingClientFilterId;
   String? _filingPeriodFilterId;
   String? _selectedTaskId;
+  String? _engagementClientFilterId;
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<List<Map<String, dynamic>>> _clientsFuture;
   late Future<List<Map<String, dynamic>>> _tasksFuture;
@@ -590,6 +591,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
+                  clientIdFilter: _engagementClientFilterId,
+                  onClearClientFilter: () => setState(() => _engagementClientFilterId = null),
                 ),
               ],
             ),
@@ -788,6 +791,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           .isFilter('archived_at', null)
           .order('due_at');
 
+      final engagements = await _db.from('client_engagements')
+          .select('id, service_area, engagement_type, title, reference_number, status, due_date')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .order('updated_at', ascending: false);
+
       final obligations = await _db.from('client_tax_obligations')
           .select('id, obligation_id, effective_from, notes')
           .eq('firm_id', widget.firmId)
@@ -980,6 +989,49 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             ),
                         ]),
                         const SizedBox(height: 18),
+                        _profileSection(tr('ملفات الأعمال والخدمات', 'Engagements and services'), [
+                          Wrap(spacing:10,runSpacing:8,children:[
+                            _profileMetric(tr('إجمالي الملفات','Total engagements'),engagements.length.toString(),Icons.folder_shared_outlined),
+                            _profileMetric(tr('ملفات مفتوحة','Open engagements'),engagements.where((e)=>!{'completed','cancelled'}.contains(e['status'])).length.toString(),Icons.pending_actions_outlined),
+                          ]),
+                          if(engagements.isEmpty)Text(tr('لا توجد ملفات أعمال لهذا العميل حتى الآن.','No engagements have been opened for this client yet.')),
+                          for(final engagement in engagements)
+                            ListTile(
+                              dense:true,
+                              contentPadding:EdgeInsets.zero,
+                              leading:const Icon(Icons.folder_shared_outlined),
+                              title:Text(engagement['title'] as String,style:const TextStyle(fontWeight:FontWeight.w700)),
+                              subtitle:Text([
+                                _serviceAreaLabel(engagement['service_area'] as String),
+                                _engagementTypeLabel(engagement['engagement_type'] as String),
+                                _engagementStatusLabel(engagement['status'] as String),
+                                if(engagement['reference_number']!=null)tr('مرجع: ','Ref: ')+engagement['reference_number'].toString(),
+                                if(engagement['due_date']!=null)tr('استحقاق: ','Due: ')+engagement['due_date'].toString(),
+                              ].join(' • ')),
+                              trailing:const Icon(Icons.open_in_new),
+                              onTap:(){
+                                Navigator.pop(dialogContext);
+                                setState(() {
+                                  _engagementClientFilterId=clientId;
+                                  _selectedWorkspaceIndex=4;
+                                  _selectedIndex=13;
+                                });
+                              },
+                            ),
+                          Align(alignment:AlignmentDirectional.centerEnd,child:TextButton.icon(
+                            onPressed:(){
+                              Navigator.pop(dialogContext);
+                              setState(() {
+                                _engagementClientFilterId=clientId;
+                                _selectedWorkspaceIndex=4;
+                                _selectedIndex=13;
+                              });
+                            },
+                            icon:const Icon(Icons.arrow_forward),
+                            label:Text(tr('عرض كل ملفات العميل','View all client engagements')),
+                          )),
+                        ]),
+                        const SizedBox(height:18),
                         _profileSection(tr('مهام العميل', 'Client tasks'), [
                           if (tasks.isEmpty) Text(tr('لا توجد مهام مسجلة لهذا العميل.', 'No tasks recorded for this client.')),
                           for (final task in tasks)
@@ -1123,6 +1175,44 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     'paid' => tr('تم السداد', 'Paid'),
     'closed' => tr('مغلق', 'Closed'),
     _ => status ?? tr('غير محدد', 'Not set'),
+  };
+
+  String _serviceAreaLabel(String area) => switch (area) {
+    'accounting' => tr('المحاسبة', 'Accounting'),
+    'audit' => tr('المراجعة', 'Audit'),
+    'tax' => tr('الضرائب', 'Tax'),
+    'corporate' => tr('تأسيس وتعديل الشركات', 'Corporate'),
+    _ => area,
+  };
+
+  String _engagementTypeLabel(String type) => switch (type) {
+    'bookkeeping' => tr('مسك الدفاتر', 'Bookkeeping'),
+    'financial_statements' => tr('إعداد القوائم المالية', 'Financial statements'),
+    'accounting_advisory' => tr('استشارات محاسبية', 'Accounting advisory'),
+    'financial_statement_audit' => tr('مراجعة قوائم مالية', 'Financial statement audit'),
+    'limited_review' => tr('فحص محدود', 'Limited review'),
+    'agreed_upon_procedures' => tr('إجراءات متفق عليها', 'Agreed-upon procedures'),
+    'tax_audit' => tr('فحص ضريبي', 'Tax audit'),
+    'tax_registration' => tr('تسجيل ضريبي', 'Tax registration'),
+    'appeal' => tr('طعن / تظلم', 'Appeal / objection'),
+    'inspection' => tr('حصر / معاينة', 'Inspection'),
+    'tax_advisory' => tr('استشارات ضريبية', 'Tax advisory'),
+    'company_formation' => tr('تأسيس شركة', 'Company formation'),
+    'corporate_amendment' => tr('تعديل شركة', 'Corporate amendment'),
+    'commercial_registration' => tr('سجل تجاري', 'Commercial registration'),
+    'investment_services' => tr('خدمات هيئة الاستثمار', 'Investment services'),
+    'liquidation' => tr('تصفية شركة', 'Liquidation'),
+    _ => tr('أخرى', 'Other'),
+  };
+
+  String _engagementStatusLabel(String status) => switch (status) {
+    'new' => tr('جديد', 'New'),
+    'in_progress' => tr('جاري العمل', 'In progress'),
+    'waiting_client' => tr('بانتظار العميل', 'Waiting for client'),
+    'waiting_authority' => tr('بانتظار المصلحة', 'Waiting for authority'),
+    'completed' => tr('مكتمل', 'Completed'),
+    'cancelled' => tr('ملغي', 'Cancelled'),
+    _ => status,
   };
 
   Widget _profileMetric(String label, String value, IconData icon) => Container(
