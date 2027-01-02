@@ -125,7 +125,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
     try{
       await _db.from('work_items').insert({
         'firm_id':widget.firmId,'client_id':engagement['client_id'],'engagement_id':engagement['id'],
-        'title':draft.title,'description':_nil(draft.description),'status':'todo','priority':draft.priority,
+        'title':draft.title,'description':_nil(draft.description),'service_area':engagement['engagement_type']=='company_formation'?'corporate':'tax','status':'todo','priority':draft.priority,
         'assignee_membership_id':draft.assignee,'reviewer_membership_id':draft.reviewer,
         'created_by_membership_id':widget.membershipId,'updated_by_membership_id':widget.membershipId,
         'due_at':draft.due==null?null:DateTime.utc(draft.due!.year,draft.due!.month,draft.due!.day).toIso8601String()
