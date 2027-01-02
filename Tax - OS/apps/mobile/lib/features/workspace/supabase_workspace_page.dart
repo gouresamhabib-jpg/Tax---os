@@ -18,6 +18,7 @@ import 'tax_appeal_cases_panel.dart';
 import 'tax_knowledge_center_panel.dart';
 import 'tax_import_review_panel.dart';
 import 'client_engagements_panel.dart';
+import 'corporate_cases_panel.dart';
 import 'engagement_reports_panel.dart';
 import '../team/team_management_panel.dart';
 
@@ -276,7 +277,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       0: [0, 1, 2, 3, 6, 7, 8],
       1: [6, 7, 2, 3, 8],
       2: [4, 5, 9, 10, 11, 2, 3, 8],
-      3: [1, 2, 3, 6, 7, 8],
+      3: [12, 1, 2, 3, 6, 7, 8],
     };
     final allDestinations = [
       NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
@@ -291,6 +292,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.gavel_outlined), label: tr('مكتبة الطعون', 'Appeal cases')),
       NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr('مركز الأبحاث', 'Research center')),
       NavigationDestination(icon: const Icon(Icons.cloud_download_outlined), label: tr('مصادر الاستيراد', 'Source imports')),
+      NavigationDestination(icon: const Icon(Icons.apartment_outlined), label: tr('ملفات الشركات', 'Corporate cases')),
     ];
     final visiblePageIndices = workspacePageIndices[_selectedWorkspaceIndex]!;
     final destinations = visiblePageIndices.map((index) => allDestinations[index]).toList();
@@ -565,6 +567,15 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
+                ),
+                CorporateCasesPanel(
+                  key: ValueKey('corporate-cases-$_refreshNonce'),
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  membershipId: widget.membershipId,
+                  canManage: _canManage,
+                  clientsFuture: _clientsFuture,
+                  membersFuture: _membersFuture,
                 ),
               ],
             ),
