@@ -274,16 +274,16 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     const workspacePageIndices = <int, List<int>>{
-      0: [0, 1, 2, 3, 6, 7, 8],
-      1: [6, 7, 2, 3, 8],
+      0: [0, 1, 3, 6, 7, 8],
+      1: [6, 7, 3, 8],
       2: [4, 5, 9, 10, 11, 2, 3, 8],
-      3: [12, 1, 2, 3, 6, 7, 8],
+      3: [12, 1, 3, 6, 7, 8],
       4: [1, 2],
     };
     final allDestinations = [
       NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
       NavigationDestination(icon: const Icon(Icons.people_alt_outlined), label: tr('العملاء', 'Clients')),
-      NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام', 'Tasks')),
+      NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام الضريبية', 'Tax Tasks')),
       NavigationDestination(icon: const Icon(Icons.groups_outlined), label: tr('الفريق', 'Team')),
       NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), label: tr('الالتزامات', 'Obligations')),
       NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
@@ -365,7 +365,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
             child: IndexedStack(
               index: _selectedIndex,
               children: [
-                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }), onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 0; }), onRefresh: _refresh),
+                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }), onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 2; }), onRefresh: _refresh),
                 _ClientsPanel(
                   locale: widget.locale,
                   clientsFuture: _clientsFuture,
