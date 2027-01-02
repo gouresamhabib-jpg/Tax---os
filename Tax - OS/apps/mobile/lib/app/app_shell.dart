@@ -789,6 +789,7 @@ class _WorkspaceLandingPage extends StatelessWidget {
                   final item = items[index];
                   final enabled = item.$4;
                   return Card(
+                    key: ValueKey('workspace_card_${item.$3.isEmpty ? item.$1 : item.$3}'),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: enabled
