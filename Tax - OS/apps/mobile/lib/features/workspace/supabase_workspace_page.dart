@@ -45,6 +45,7 @@ class SupabaseWorkspacePage extends StatefulWidget {
 
 class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   int _selectedIndex = 0;
+  int _selectedWorkspaceIndex = 0;
   int _refreshNonce = 0;
   String? _filingClientFilterId;
   String? _filingPeriodFilterId;
@@ -268,47 +269,38 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
-    final destinations = [
-      NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
-      NavigationDestination(icon: const Icon(Icons.people_alt_outlined), label: tr('العملاء', 'Clients')),
-      NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام', 'Tasks')),
-      NavigationDestination(icon: const Icon(Icons.groups_outlined), label: tr('الفريق', 'Team')),
-      NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), label: tr('الالتزامات', 'Obligations')),
-      NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
-      NavigationDestination(icon: const Icon(Icons.assessment_outlined), label: tr('التقارير', 'Reports')),
-      NavigationDestination(icon: const Icon(Icons.folder_copy_outlined), label: tr('المستندات', 'Documents')),
-      NavigationDestination(icon: const Icon(Icons.calendar_month_outlined), label: tr('التقويم', 'Calendar')),
-      NavigationDestination(icon: const Icon(Icons.gavel_outlined), label: tr('مكتبة الطعون', 'Appeal cases')),
-      NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr('مركز الأبحاث', 'Research center')),
-      NavigationDestination(icon: const Icon(Icons.cloud_download_outlined), label: tr('مصادر الاستيراد', 'Source imports')),
-    ];
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.firmName, style: const TextStyle(fontWeight: FontWeight.w800)),
-        actions: [
-          FutureBuilder<int>(
-            future: _unreadNotificationsFuture,
-            builder: (context, snapshot) => IconButton(
-              tooltip: tr('الإشعارات', 'Notifications'),
-              onPressed: _openNotifications,
-              icon: _notificationIcon(snapshot.data ?? 0),
+      body: Column(
+        children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  for (var index = 0; index < workspaces.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 8),
+                    ChoiceChip(
+                      avatar: Icon(workspaces[index].$2, size: 18),
+                      label: Text(workspaces[index].$1),
+                      selected: _selectedWorkspaceIndex == index,
+                      onSelected: (_) => setState(() {
+                        _selectedWorkspaceIndex = index;
+                        _selectedIndex = workspacePageIndices[index]!.first;
+                      }),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-          IconButton(tooltip: tr('تحديث', 'Refresh'), onPressed: _refresh, icon: const Icon(Icons.refresh)),
-          IconButton(tooltip: tr('تغيير اللغة', 'Change language'), onPressed: widget.onToggleLocale, icon: const Icon(Icons.language)),
-          IconButton(tooltip: tr('تسجيل الخروج', 'Sign out'), onPressed: () => Supabase.instance.client.auth.signOut(), icon: const Icon(Icons.logout)),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Row(
-        children: [
+          Expanded(
+            child: Row(
+              children: [
           if (wide)
             NavigationRail(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (value) => setState(() => _selectedIndex = value),
+              selectedIndex: visiblePageIndices.indexOf(_selectedIndex),
+              onDestinationSelected: (value) => setState(() => _selectedIndex = visiblePageIndices[value]),
               labelType: NavigationRailLabelType.all,
               destinations: destinations
                   .map((item) => NavigationRailDestination(icon: item.icon, selectedIcon: item.icon, label: Text(item.label)))
@@ -319,7 +311,9 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
             child: IndexedStack(
               index: _selectedIndex,
               children: [
-                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() => _selectedIndex = 1), onOpenTasks: () => setState(() => _selectedIndex = 2), onRefresh: _refresh),
+                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1;
+                                  _selectedWorkspaceIndex = 0; _selectedWorkspaceIndex = 0; }), onOpenTasks: () => setState(() { _selectedIndex = 2;
+                                  _selectedWorkspaceIndex = 0; _selectedWorkspaceIndex = 0; }), onRefresh: _refresh),
                 _ClientsPanel(
                   locale: widget.locale,
                   clientsFuture: _clientsFuture,
@@ -334,6 +328,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _filingClientFilterId = clientId;
                     _filingPeriodFilterId = null;
                     _selectedIndex = 5;
+                    _selectedWorkspaceIndex = 2;
                   }),
                 ),
                 _TasksPanel(
@@ -530,11 +525,10 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (value) => setState(() => _selectedIndex = value),
+              selectedIndex: visiblePageIndices.indexOf(_selectedIndex),
+              onDestinationSelected: (value) => setState(() => _selectedIndex = visiblePageIndices[value]),
               destinations: destinations,
             ),
-    );
   }
 
   Future<void> _addClient() async {
