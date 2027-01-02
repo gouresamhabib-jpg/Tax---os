@@ -5,9 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/app_environment.dart';
 
 class ClientEngagementsPanel extends StatefulWidget {
-  const ClientEngagementsPanel({required this.locale, required this.firmId, required this.membershipId, required this.canManage, this.serviceAreaFilter, super.key});
+  const ClientEngagementsPanel({required this.locale, required this.firmId, required this.membershipId, required this.canManage, this.serviceAreaFilter, this.clientIdFilter, this.onClearClientFilter, super.key});
   final String locale, firmId, membershipId;
-  final String? serviceAreaFilter;
+  final String? serviceAreaFilter, clientIdFilter;
+  final VoidCallback? onClearClientFilter;
   final bool canManage;
   @override State<ClientEngagementsPanel> createState() => _ClientEngagementsPanelState();
 }
@@ -183,12 +184,13 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
     final data=s.data!;
     final clients={for(final x in data.clients)x['id'] as String:x['display_name'] as String};
     final members={for(final x in data.members)x['membership_id'] as String:x['display_name'] as String};
-    final rows=data.rows.where((x){final hay=[x['title'],x['reference_number'],x['tax_year'],x['scope'],x['description'],clients[x['client_id']]].whereType<Object>().join(' ').toLowerCase();final area=widget.serviceAreaFilter??_serviceArea;return (area=='all'||x['service_area']==area)&&(_type=='all'||x['engagement_type']==_type)&&(_status=='all'||x['status']==_status)&&hay.contains(_search.toLowerCase());}).toList();
+    final rows=data.rows.where((x){final hay=[x['title'],x['reference_number'],x['tax_year'],x['scope'],x['description'],clients[x['client_id']]].whereType<Object>().join(' ').toLowerCase();final area=widget.serviceAreaFilter??_serviceArea;return (area=='all'||x['service_area']==area)&&(widget.clientIdFilter==null||x['client_id']==widget.clientIdFilter)&&(_type=='all'||x['engagement_type']==_type)&&(_status=='all'||x['status']==_status)&&hay.contains(_search.toLowerCase());}).toList();
     final open=rows.where((x)=>!{'completed','cancelled'}.contains(x['status'])).length;
     final overdue=rows.where((x){final d=DateTime.tryParse(x['due_date']?.toString()??'');return d!=null&&d.isBefore(DateTime.now())&&!{'completed','cancelled'}.contains(x['status']);}).length;
     return SingleChildScrollView(padding:const EdgeInsets.all(24),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1180),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(tr('ملفات الأعمال والخدمات','Engagements & services'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),Text(tr('ملف موحد لكل خدمة يقدمها المكتب، مرتبط بالعميل والمهام والمستندات وسجل الإجراءات.','One engagement record per office service, linked to the client, tasks, documents and activity history.'))])),if(widget.canManage)FilledButton.icon(onPressed:()=>_create(data),icon:const Icon(Icons.add),label:Text(tr('فتح ملف عمل','New engagement')))]),
       const SizedBox(height:14),
+      if(widget.clientIdFilter!=null)Padding(padding:const EdgeInsets.only(bottom:10),child:Row(children:[Expanded(child:Text(tr('عرض ملفات العميل: ','Showing engagements for: ')+(clients[widget.clientIdFilter]??''),style:const TextStyle(fontWeight:FontWeight.w700))),TextButton.icon(onPressed:widget.onClearClientFilter,icon:const Icon(Icons.filter_alt_off),label:Text(tr('عرض كل العملاء','Show all clients')))])),
       Wrap(spacing:8,children:[Chip(label:Text(tr('إجمالي الملفات: ','Total: ')+rows.length.toString())),Chip(label:Text(tr('مفتوحة: ','Open: ')+open.toString())),Chip(avatar:const Icon(Icons.warning_amber,size:16),label:Text(tr('متأخرة: ','Overdue: ')+overdue.toString()))]),
       const SizedBox(height:12),
       TextField(decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('ابحث بالعميل أو الملف أو المرجع','Search client, file or reference'),border:const OutlineInputBorder()),onChanged:(v)=>setState(()=>_search=v)),
