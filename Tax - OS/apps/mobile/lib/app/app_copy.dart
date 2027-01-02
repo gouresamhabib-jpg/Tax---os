@@ -3,6 +3,7 @@ class AppCopy {
 
   static const Map<String, Map<String, String>> _values = {
     'ar': {
+      'backToWorkspace': 'العودة للقسم',
       'workspaceAccounting': 'المحاسبة',
       'workspaceAudit': 'المراجعة',
       'workspaceTax': 'الضرائب',
@@ -179,6 +180,7 @@ class AppCopy {
       'noClientsFound': 'لا توجد نتائج مطابقة.',
     },
     'en': {
+      'backToWorkspace': 'Back to workspace',
       'workspaceAccounting': 'Accounting',
       'workspaceAudit': 'Audit',
       'workspaceTax': 'Tax',
