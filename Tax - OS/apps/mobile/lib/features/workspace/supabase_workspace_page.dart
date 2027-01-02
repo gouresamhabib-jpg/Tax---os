@@ -1018,7 +1018,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 });
                               },
                             ),
-                          if(engagements.isNotEmpty)Align(alignment:AlignmentDirectional.centerEnd,child:TextButton.icon(
+                          Align(alignment:AlignmentDirectional.centerEnd,child:TextButton.icon(
                             onPressed:(){
                               Navigator.pop(dialogContext);
                               setState(() {
