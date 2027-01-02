@@ -108,6 +108,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       'client_assignments',
       'client_identifiers',
       'work_items',
+      'client_engagements',
       'firm_memberships',
     ]) {
       channel.onPostgresChanges(
@@ -278,12 +279,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       1: [6, 7, 3, 8],
       2: [4, 5, 9, 10, 11, 2, 3, 8],
       3: [12, 1, 3, 6, 7, 8],
-      4: [1, 2],
+      4: [1, 2, 13],
     };
     final allDestinations = [
       NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
       NavigationDestination(icon: const Icon(Icons.people_alt_outlined), label: tr('العملاء', 'Clients')),
-      NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام الضريبية', 'Tax Tasks')),
+      NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: _selectedWorkspaceIndex == 4 ? tr('المهام', 'Tasks') : tr('المهام الضريبية', 'Tax Tasks')),
       NavigationDestination(icon: const Icon(Icons.groups_outlined), label: tr('الفريق', 'Team')),
       NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), label: tr('الالتزامات', 'Obligations')),
       NavigationDestination(icon: const Icon(Icons.fact_check_outlined), label: tr('متابعة الإقرارات', 'Filing workflow')),
@@ -294,6 +295,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr('مركز الأبحاث', 'Research center')),
       NavigationDestination(icon: const Icon(Icons.cloud_download_outlined), label: tr('مصادر الاستيراد', 'Source imports')),
       NavigationDestination(icon: const Icon(Icons.apartment_outlined), label: tr('ملفات الشركات', 'Corporate cases')),
+      NavigationDestination(icon: const Icon(Icons.folder_shared_outlined), label: tr('ملفات الأعمال', 'Engagements')),
     ];
     final visiblePageIndices = workspacePageIndices[_selectedWorkspaceIndex]!;
     final destinations = visiblePageIndices.map((index) => allDestinations[index]).toList();
@@ -455,6 +457,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                               firmId: widget.firmId,
                               membershipId: widget.membershipId,
                               canManage: _canManage,
+                              serviceAreaFilter: 'tax',
                             ),
                           ],
                         ),
@@ -579,6 +582,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   canManage: _canManage,
                   clientsFuture: _clientsFuture,
                   membersFuture: _membersFuture,
+                ),
+                ClientEngagementsPanel(
+                  key: ValueKey('central-engagements-$_refreshNonce'),
+                  locale: widget.locale,
+                  firmId: widget.firmId,
+                  membershipId: widget.membershipId,
+                  canManage: _canManage,
                 ),
               ],
             ),
