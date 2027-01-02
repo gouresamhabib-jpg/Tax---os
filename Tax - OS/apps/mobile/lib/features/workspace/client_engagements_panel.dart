@@ -52,7 +52,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
     }on PostgrestException catch(e){_msg(e.message,error:true);}
   }
   Future<void> _edit(_Data data,Map<String,dynamic> row) async {
-    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,row:row));
+    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:row['service_area'] as String? ?? 'tax',row:row));
     if(d==null)return;
     try{
       await _db.from('client_engagements').update({
@@ -195,7 +195,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
       if(rows.isEmpty)Card(child:Padding(padding:const EdgeInsets.all(24),child:Text(tr('لا توجد ملفات مطابقة.','No matching engagements.'))))
       else for(final row in rows)Card(margin:const EdgeInsets.only(bottom:9),child:ListTile(
         leading:CircleAvatar(child:Icon(_icon(row['engagement_type']))),title:Text(row['title'] as String,style:const TextStyle(fontWeight:FontWeight.w800)),
-        subtitle:Text([clients[row['client_id']]??'',_typeLabel(row['engagement_type']),_statusLabel(row['status']),tr('المسؤول: ','Assigned: ')+(members[row['assignee_membership_id']]??'—'),if(row['due_date']!=null)tr('الاستحقاق: ','Due: ')+row['due_date'].toString(),if(row['reference_number']!=null)tr('مرجع: ','Ref: ')+row['reference_number'].toString()].join(' • ')),
+        subtitle:Text([clients[row['client_id']]??'',_serviceAreaLabel(row['service_area']),_typeLabel(row['engagement_type']),_statusLabel(row['status']),tr('المسؤول: ','Assigned: ')+(members[row['assignee_membership_id']]??'—'),if(row['due_date']!=null)tr('الاستحقاق: ','Due: ')+row['due_date'].toString(),if(row['reference_number']!=null)tr('مرجع: ','Ref: ')+row['reference_number'].toString()].join(' • ')),
         trailing:const Icon(Icons.chevron_right),onTap:()=>_details(data,row)))
     ]))));
   });
