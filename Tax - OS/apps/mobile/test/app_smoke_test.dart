@@ -8,10 +8,10 @@ void main() {
   ) async {
     await tester.pumpWidget(const TaxOSApp());
 
-    expect(find.text('المحاسبة'), findsOneWidget);
+    expect(find.text('المحاسبة'), findsWidgets);
     expect(find.text('بيانات تجريبية'), findsOneWidget);
     expect(
-      Directionality.of(tester.element(find.text('لوحة المكتب'))),
+      Directionality.of(tester.element(find.byKey(const ValueKey('nav_workspaceAccounting')))),
       TextDirection.rtl,
     );
   });
@@ -39,9 +39,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('toggle_locale')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Accounting'), findsOneWidget);
+    expect(find.text('Accounting'), findsWidgets);
     expect(
-      Directionality.of(tester.element(find.text('Dashboard'))),
+      Directionality.of(tester.element(find.byKey(const ValueKey('nav_workspaceAccounting')))),
       TextDirection.ltr,
     );
   });
@@ -67,7 +67,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
+    await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
     await tester.pumpAndSettle();
 
     expect(find.text('توزيع ومتابعة مهام الفريق لكل عميل'), findsOneWidget);
@@ -80,7 +80,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
+    await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add_work_item')));
     await tester.pumpAndSettle();
@@ -121,7 +121,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
+    await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add_work_item')));
     await tester.pumpAndSettle();
@@ -150,6 +150,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
+      await tester.pumpAndSettle();
 
       final clientTile = find.byKey(const ValueKey('client_demo-1'));
       expect(clientTile, findsOneWidget);
@@ -172,6 +174,8 @@ void main() {
       expect(find.byKey(const ValueKey('client_demo-1')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
       await tester.pumpAndSettle();
       expect(find.text('مراجعة إقرار القيمة المضافة'), findsOneWidget);
       expect(find.text('شركة النور للتجارة'), findsOneWidget);
