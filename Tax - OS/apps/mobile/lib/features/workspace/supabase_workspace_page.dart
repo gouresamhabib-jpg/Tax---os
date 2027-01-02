@@ -177,7 +177,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   Future<List<Map<String, dynamic>>> _loadTasks() async {
     final rows = await _db
         .from('work_items')
-        .select('id, title, client_id, engagement_id, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id, client_tax_obligation_id, created_at, completed_at')
+        .select('id, title, client_id, engagement_id, service_area, status, priority, assignee_membership_id, reviewer_membership_id, due_at, tax_filing_period_id, client_tax_obligation_id, created_at, completed_at')
         .eq('firm_id', widget.firmId)
         .isFilter('archived_at', null)
         .order('due_at');
@@ -391,6 +391,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   canManage: _canManage,
                   currentMembershipId: widget.membershipId,
                   onRefresh: _refresh,
+                  showAllServiceAreas: _selectedWorkspaceIndex == 4,
                   onAdd: _addTask,
                   onEdit: _editTask,
                   onStatusChanged: _changeTaskStatus,
@@ -1201,7 +1202,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     }
     final draft = await showDialog<_TaskDraft>(
       context: context,
-      builder: (_) => _TaskDialog(locale: widget.locale, clients: clients, members: members, currentMembershipId: widget.membershipId),
+      builder: (_) => _TaskDialog(locale: widget.locale, clients: clients, members: members, currentMembershipId: widget.membershipId, allowServiceArea: _selectedWorkspaceIndex == 4),
     );
     if (draft == null) return;
     try {
@@ -1209,6 +1210,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
         'firm_id': widget.firmId,
         'client_id': draft.clientId,
         'title': draft.title,
+        'service_area': draft.serviceArea,
         'status': 'todo',
         'priority': draft.priority,
         'assignee_membership_id': draft.assigneeId,
@@ -1245,6 +1247,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
         members: members,
         currentMembershipId: widget.membershipId,
         task: task,
+        allowServiceArea: _selectedWorkspaceIndex == 4,
       ),
     );
     if (draft == null) return;
@@ -1254,6 +1257,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
     try {
       final updated = await _db.from('work_items').update({
         'title': draft.title,
+        'service_area': draft.serviceArea,
         'priority': draft.priority,
         'assignee_membership_id': draft.assigneeId,
         'reviewer_membership_id': draft.reviewerId,
@@ -1659,6 +1663,7 @@ class _TasksPanel extends StatefulWidget {
     required this.selectedTaskId,
     required this.onClearTaskFilter,
     required this.onOpenFiling,
+    this.showAllServiceAreas = false,
   });
 
   final String locale;
@@ -1675,6 +1680,7 @@ class _TasksPanel extends StatefulWidget {
   final String? selectedTaskId;
   final VoidCallback onClearTaskFilter;
   final ValueChanged<String> onOpenFiling;
+  final bool showAllServiceAreas;
 
   @override
   State<_TasksPanel> createState() => _TasksPanelState();
@@ -1682,6 +1688,7 @@ class _TasksPanel extends StatefulWidget {
 
 class _TasksPanelState extends State<_TasksPanel> {
   String _filter = 'all';
+  String _serviceAreaFilter = 'all';
 
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
@@ -1741,15 +1748,20 @@ class _TasksPanelState extends State<_TasksPanel> {
 
   @override
   Widget build(BuildContext context) => _PanelFrame(
-    title: tr('المهام الضريبية', 'Tax tasks'),
-    subtitle: tr('تابع مهام الضرائب لكل موظف، والمتأخر، والمستحق قريبًا، وما ينتظر المراجعة.', 'Track tax tasks by employee, including overdue work, upcoming deadlines, and items awaiting review.'),
+    title: widget.showAllServiceAreas ? tr('مركز المهام', 'Task center') : tr('المهام الضريبية', 'Tax tasks'),
+    subtitle: widget.showAllServiceAreas ? tr('جميع مهام المكتب مصنفة حسب القسم، مع متابعة المسؤولين والمواعيد والمراجعات.', 'All office tasks classified by service area, with assignees, deadlines and reviews.') : tr('تابع مهام الضرائب لكل موظف، والمتأخر، والمستحق قريبًا، وما ينتظر المراجعة.', 'Track tax tasks by employee, including overdue work, upcoming deadlines, and items awaiting review.'),
     action: widget.canManage ? FilledButton.icon(onPressed: widget.onAdd, icon: const Icon(Icons.add), label: Text(tr('إضافة مهمة', 'Add task'))) : null,
     child: FutureBuilder<List<Map<String, dynamic>>>(
       future: Future.wait([widget.tasksFuture, widget.clientsFuture, widget.membersFuture]).then((values) => values[0]),
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
         if (snapshot.hasError) return _ErrorText(error: snapshot.error.toString());
-        final tasks = snapshot.data ?? [];
+        final allTasks = snapshot.data ?? [];
+        final tasks = !widget.showAllServiceAreas
+            ? allTasks.where((task) => (task['service_area'] as String? ?? 'tax') == 'tax').toList()
+            : _serviceAreaFilter == 'all'
+                ? allTasks
+                : allTasks.where((task) => (task['service_area'] as String? ?? 'tax') == _serviceAreaFilter).toList();
         return FutureBuilder<List<Map<String, dynamic>>>(
           future: widget.clientsFuture,
           builder: (context, clientSnapshot) {
@@ -1821,6 +1833,23 @@ class _TasksPanelState extends State<_TasksPanel> {
                         ),
                       ),
                     ],
+                    if (widget.showAllServiceAreas) ...[
+                      const SizedBox(height: 8),
+                      Text(tr('القسم', 'Service area'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          for (final item in [
+                            ('all', tr('كل الأقسام', 'All areas')),
+                            ('accounting', tr('المحاسبة', 'Accounting')),
+                            ('audit', tr('المراجعة', 'Audit')),
+                            ('tax', tr('الضرائب', 'Tax')),
+                            ('corporate', tr('تأسيس الشركات', 'Corporate')),
+                          ])
+                            Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: ChoiceChip(label: Text(item.$2), selected: _serviceAreaFilter == item.$1, onSelected: (_) => setState(() => _serviceAreaFilter = item.$1))),
+                        ]),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -1873,6 +1902,7 @@ class _TasksPanelState extends State<_TasksPanel> {
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text([
                                     clients[task['client_id']] ?? '',
+                                    if (widget.showAllServiceAreas) tr('القسم: ', 'Area: ') + _serviceAreaLabel(task['service_area'] as String? ?? 'tax'),
                                     if (task['engagement_title'] != null)
                                       tr('ملف العمل: ', 'Engagement: ') + (task['engagement_title'] as String),
                                     if (task['reviewer_membership_id'] != null)
@@ -1960,6 +1990,14 @@ class _TasksPanelState extends State<_TasksPanel> {
       },
     ),
   );
+
+  String _serviceAreaLabel(String area) => switch (area) {
+    'accounting' => tr('المحاسبة', 'Accounting'),
+    'audit' => tr('المراجعة', 'Audit'),
+    'tax' => tr('الضرائب', 'Tax'),
+    'corporate' => tr('تأسيس وتعديلات الشركات', 'Corporate formation & amendments'),
+    _ => area,
+  };
 
   bool _matchesFor(Map<String, dynamic> task, String filter, DateTime today) {
     final status = task['status'] as String? ?? 'todo';
@@ -2064,13 +2102,14 @@ class _ClientDialogState extends State<_ClientDialog> {
 
 
 class _TaskDraft {
-  const _TaskDraft(this.title, this.clientId, this.assigneeId, this.reviewerId, this.dueAt, this.priority);
+  const _TaskDraft(this.title, this.clientId, this.assigneeId, this.reviewerId, this.dueAt, this.priority, this.serviceArea);
   final String title;
   final String clientId;
   final String assigneeId;
   final String? reviewerId;
   final DateTime? dueAt;
   final String priority;
+  final String serviceArea;
 }
 
 class _TaskDialog extends StatefulWidget {
@@ -2080,12 +2119,14 @@ class _TaskDialog extends StatefulWidget {
     required this.members,
     required this.currentMembershipId,
     this.task,
+    this.allowServiceArea = false,
   });
   final String locale;
   final List<Map<String, dynamic>> clients;
   final List<Map<String, dynamic>> members;
   final String currentMembershipId;
   final Map<String, dynamic>? task;
+  final bool allowServiceArea;
   @override
   State<_TaskDialog> createState() => _TaskDialogState();
 }
@@ -2098,6 +2139,7 @@ class _TaskDialogState extends State<_TaskDialog> {
   String? _reviewer;
   DateTime? _dueAt;
   late String _priority;
+  late String _serviceArea;
   bool get ar => widget.locale == 'ar';
   String tr(String a, String e) => ar ? a : e;
 
@@ -2111,6 +2153,7 @@ class _TaskDialogState extends State<_TaskDialog> {
     _reviewer = task?['reviewer_membership_id'] as String?;
     _dueAt = DateTime.tryParse(task?['due_at'] as String? ?? '');
     _priority = task?['priority'] as String? ?? 'normal';
+    _serviceArea = task?['service_area'] as String? ?? 'tax';
     if (!widget.members.any((m) => m['membership_id'] == _assignee)) {
       _assignee = widget.members.first['membership_id'] as String;
     }
@@ -2134,6 +2177,20 @@ class _TaskDialogState extends State<_TaskDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextFormField(controller: _title, decoration: InputDecoration(labelText: tr('عنوان المهمة', 'Task title')), validator: (v) => (v == null || v.trim().isEmpty) ? tr('هذا الحقل مطلوب', 'Required') : null),
+            if (widget.allowServiceArea) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _serviceArea,
+                decoration: InputDecoration(labelText: tr('القسم المسؤول عن المهمة', 'Task service area')),
+                items: [
+                  DropdownMenuItem(value: 'accounting', child: Text(tr('المحاسبة', 'Accounting'))),
+                  DropdownMenuItem(value: 'audit', child: Text(tr('المراجعة', 'Audit'))),
+                  DropdownMenuItem(value: 'tax', child: Text(tr('الضرائب', 'Tax'))),
+                  DropdownMenuItem(value: 'corporate', child: Text(tr('تأسيس وتعديلات الشركات', 'Corporate formation & amendments'))),
+                ],
+                onChanged: (v) => setState(() => _serviceArea = v ?? 'tax'),
+              ),
+            ],
             const SizedBox(height: 10),
             if (widget.task == null)
               DropdownButtonFormField<String>(
@@ -2231,7 +2288,7 @@ class _TaskDialogState extends State<_TaskDialog> {
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء', 'Cancel'))),
       FilledButton(onPressed: () {
         if (_form.currentState!.validate()) {
-          Navigator.pop(context, _TaskDraft(_title.text.trim(), _clientId, _assignee, _reviewer, _dueAt, _priority));
+          Navigator.pop(context, _TaskDraft(_title.text.trim(), _clientId, _assignee, _reviewer, _dueAt, _priority, _serviceArea));
         }
       }, child: Text(tr('حفظ', 'Save'))),
     ],
