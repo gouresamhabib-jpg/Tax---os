@@ -330,6 +330,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   for (var index = 0; index < workspaces.length; index++) ...[
                     if (index > 0) const SizedBox(width: 8),
                     ChoiceChip(
+                      key: ValueKey('office_workspace_$index'),
                       avatar: Icon(workspaces[index].$2, size: 18),
                       label: Text(workspaces[index].$1),
                       selected: _selectedWorkspaceIndex == index,
@@ -962,7 +963,6 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 setState(() {
                                   _selectedTaskId = task['id'] as String;
                                   _selectedIndex = 2;
-                                  _selectedWorkspaceIndex = 0;
                                   _selectedWorkspaceIndex = 0;
                                 });
                               },
