@@ -45,6 +45,7 @@ class SupabaseWorkspacePage extends StatefulWidget {
 
 class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   int _selectedIndex = 0;
+  int _selectedWorkspaceIndex = 0;
   int _refreshNonce = 0;
   String? _filingClientFilterId;
   String? _filingPeriodFilterId;
@@ -271,7 +272,13 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
-    final destinations = [
+    const workspacePageIndices = <int, List<int>>{
+      0: [0, 1, 2, 3, 6, 7, 8],
+      1: [6, 7, 2, 3, 8],
+      2: [4, 5, 9, 10, 11, 2, 3, 8],
+      3: [1, 2, 3, 6, 7, 8],
+    };
+    final allDestinations = [
       NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: tr('لوحة التحكم', 'Dashboard')),
       NavigationDestination(icon: const Icon(Icons.people_alt_outlined), label: tr('العملاء', 'Clients')),
       NavigationDestination(icon: const Icon(Icons.checklist_outlined), label: tr('المهام', 'Tasks')),
@@ -284,6 +291,14 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       NavigationDestination(icon: const Icon(Icons.gavel_outlined), label: tr('مكتبة الطعون', 'Appeal cases')),
       NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr('مركز الأبحاث', 'Research center')),
       NavigationDestination(icon: const Icon(Icons.cloud_download_outlined), label: tr('مصادر الاستيراد', 'Source imports')),
+    ];
+    final visiblePageIndices = workspacePageIndices[_selectedWorkspaceIndex]!;
+    final destinations = visiblePageIndices.map((index) => allDestinations[index]).toList();
+    final workspaces = [
+      (tr('المحاسبة', 'Accounting'), Icons.account_balance_outlined),
+      (tr('المراجعة', 'Audit'), Icons.fact_check_outlined),
+      (tr('الضرائب', 'Tax'), Icons.receipt_long_outlined),
+      (tr('تأسيس وتعديل الشركات', 'Corporate'), Icons.apartment_outlined),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -303,12 +318,39 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: Row(
+      body: Column(
         children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  for (var index = 0; index < workspaces.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 8),
+                    ChoiceChip(
+                      key: ValueKey('office_workspace_$index'),
+                      avatar: Icon(workspaces[index].$2, size: 18),
+                      label: Text(workspaces[index].$1),
+                      selected: _selectedWorkspaceIndex == index,
+                      onSelected: (_) => setState(() {
+                        _selectedWorkspaceIndex = index;
+                        _selectedIndex = workspacePageIndices[index]!.first;
+                      }),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
           if (wide)
             NavigationRail(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (value) => setState(() => _selectedIndex = value),
+              selectedIndex: visiblePageIndices.indexOf(_selectedIndex),
+              onDestinationSelected: (value) => setState(() => _selectedIndex = visiblePageIndices[value]),
               labelType: NavigationRailLabelType.all,
               destinations: destinations
                   .map((item) => NavigationRailDestination(icon: item.icon, selectedIcon: item.icon, label: Text(item.label)))
@@ -319,7 +361,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
             child: IndexedStack(
               index: _selectedIndex,
               children: [
-                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() => _selectedIndex = 1), onOpenTasks: () => setState(() => _selectedIndex = 2), onRefresh: _refresh),
+                OfficeDashboardPanel(locale: widget.locale, clientsFuture: _clientsFuture, tasksFuture: _tasksFuture, membersFuture: _membersFuture, onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }), onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 0; }), onRefresh: _refresh),
                 _ClientsPanel(
                   locale: widget.locale,
                   clientsFuture: _clientsFuture,
@@ -334,6 +376,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _filingClientFilterId = clientId;
                     _filingPeriodFilterId = null;
                     _selectedIndex = 5;
+                    _selectedWorkspaceIndex = 2;
                   }),
                 ),
                 _TasksPanel(
@@ -354,6 +397,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _filingPeriodFilterId = periodId;
                     _filingClientFilterId = null;
                     _selectedIndex = 5;
+                    _selectedWorkspaceIndex = 2;
                   }),
                 ),
                 TeamManagementPanel(
@@ -419,8 +463,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
-                  onOpenTasks: () => setState(() => _selectedIndex = 2),
-                  onOpenClients: () => setState(() => _selectedIndex = 1),
+                  onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 0; }),
+                  onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }),
                   onRefreshWorkspace: _refresh,
                   filterClientId: _filingClientFilterId,
                   filterPeriodId: _filingPeriodFilterId,
@@ -527,11 +571,14 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           ),
         ],
       ),
+          ),
+        ],
+      ),
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (value) => setState(() => _selectedIndex = value),
+              selectedIndex: visiblePageIndices.indexOf(_selectedIndex),
+              onDestinationSelected: (value) => setState(() => _selectedIndex = visiblePageIndices[value]),
               destinations: destinations,
             ),
     );
@@ -919,6 +966,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 setState(() {
                                   _selectedTaskId = task['id'] as String;
                                   _selectedIndex = 2;
+                                  _selectedWorkspaceIndex = 0;
                                 });
                               },
                               leading: const Icon(Icons.task_alt_outlined),
@@ -1438,6 +1486,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 _filingPeriodFilterId = row['entity_id'] as String?;
                                 _filingClientFilterId = null;
                                 _selectedIndex = 5;
+                                _selectedWorkspaceIndex = 2;
                               } else {
                                 _selectedIndex = 2;
                               }
