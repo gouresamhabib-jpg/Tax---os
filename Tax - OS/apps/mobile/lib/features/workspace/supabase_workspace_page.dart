@@ -791,6 +791,12 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
           .isFilter('archived_at', null)
           .order('due_at');
 
+      final engagements = await _db.from('client_engagements')
+          .select('id, service_area, engagement_type, title, reference_number, status, due_date')
+          .eq('firm_id', widget.firmId)
+          .eq('client_id', clientId)
+          .order('updated_at', ascending: false);
+
       final obligations = await _db.from('client_tax_obligations')
           .select('id, obligation_id, effective_from, notes')
           .eq('firm_id', widget.firmId)
@@ -983,6 +989,49 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                             ),
                         ]),
                         const SizedBox(height: 18),
+                        _profileSection(tr('ملفات الأعمال والخدمات', 'Engagements and services'), [
+                          Wrap(spacing:10,runSpacing:8,children:[
+                            _profileMetric(tr('إجمالي الملفات','Total engagements'),engagements.length,Icons.folder_shared_outlined,Theme.of(dialogContext).colorScheme.primary),
+                            _profileMetric(tr('ملفات مفتوحة','Open engagements'),engagements.where((e)=>!{'completed','cancelled'}.contains(e['status'])).length,Icons.pending_actions_outlined,Theme.of(dialogContext).colorScheme.tertiary),
+                          ]),
+                          if(engagements.isEmpty)Text(tr('لا توجد ملفات أعمال لهذا العميل حتى الآن.','No engagements have been opened for this client yet.')),
+                          for(final engagement in engagements)
+                            ListTile(
+                              dense:true,
+                              contentPadding:EdgeInsets.zero,
+                              leading:const Icon(Icons.folder_shared_outlined),
+                              title:Text(engagement['title'] as String,style:const TextStyle(fontWeight:FontWeight.w700)),
+                              subtitle:Text([
+                                _serviceAreaLabel(engagement['service_area'] as String),
+                                _engagementTypeLabel(engagement['engagement_type'] as String),
+                                _engagementStatusLabel(engagement['status'] as String),
+                                if(engagement['reference_number']!=null)tr('مرجع: ','Ref: ')+engagement['reference_number'].toString(),
+                                if(engagement['due_date']!=null)tr('استحقاق: ','Due: ')+engagement['due_date'].toString(),
+                              ].join(' • ')),
+                              trailing:const Icon(Icons.open_in_new),
+                              onTap:(){
+                                Navigator.pop(dialogContext);
+                                setState(()=>{
+                                  _engagementClientFilterId=clientId,
+                                  _selectedWorkspaceIndex=4,
+                                  _selectedIndex=13,
+                                });
+                              },
+                            ),
+                          if(engagements.isNotEmpty)Align(alignment:AlignmentDirectional.centerEnd,child:TextButton.icon(
+                            onPressed:(){
+                              Navigator.pop(dialogContext);
+                              setState(()=>{
+                                _engagementClientFilterId=clientId,
+                                _selectedWorkspaceIndex=4,
+                                _selectedIndex=13,
+                              });
+                            },
+                            icon:const Icon(Icons.arrow_forward),
+                            label:Text(tr('عرض كل ملفات العميل','View all client engagements')),
+                          )),
+                        ]),
+                        const SizedBox(height:18),
                         _profileSection(tr('مهام العميل', 'Client tasks'), [
                           if (tasks.isEmpty) Text(tr('لا توجد مهام مسجلة لهذا العميل.', 'No tasks recorded for this client.')),
                           for (final task in tasks)
