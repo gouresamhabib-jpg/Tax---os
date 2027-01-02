@@ -51,6 +51,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
   String? _filingClientFilterId;
   String? _filingPeriodFilterId;
   String? _selectedTaskId;
+  String? _engagementClientFilterId;
   late final _db = Supabase.instance.client.schema(AppEnvironment.supabaseSchema);
   late Future<List<Map<String, dynamic>>> _clientsFuture;
   late Future<List<Map<String, dynamic>>> _tasksFuture;
@@ -590,6 +591,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
+                  clientIdFilter: _engagementClientFilterId,
+                  onClearClientFilter: () => setState(() => _engagementClientFilterId = null),
                 ),
               ],
             ),
