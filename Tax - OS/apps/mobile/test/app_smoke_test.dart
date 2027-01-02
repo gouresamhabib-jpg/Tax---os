@@ -8,10 +8,10 @@ void main() {
   ) async {
     await tester.pumpWidget(const TaxOSApp());
 
-    expect(find.text('لوحة المكتب'), findsOneWidget);
+    expect(find.text('المحاسبة'), findsWidgets);
     expect(find.text('بيانات تجريبية'), findsOneWidget);
     expect(
-      Directionality.of(tester.element(find.text('لوحة المكتب'))),
+      Directionality.of(tester.element(find.byKey(const ValueKey('nav_workspaceAccounting')))),
       TextDirection.rtl,
     );
   });
@@ -19,7 +19,9 @@ void main() {
   testWidgets('opens the clients destination', (tester) async {
     await tester.pumpWidget(const TaxOSApp());
 
-    await tester.tap(find.byKey(const ValueKey('nav_clients')));
+    await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
     await tester.pumpAndSettle();
 
     expect(find.text('سجل العملاء والملفات الضريبية'), findsOneWidget);
@@ -37,16 +39,18 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('toggle_locale')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Accounting'), findsWidgets);
     expect(
-      Directionality.of(tester.element(find.text('Dashboard'))),
+      Directionality.of(tester.element(find.byKey(const ValueKey('nav_workspaceAccounting')))),
       TextDirection.ltr,
     );
   });
   testWidgets('creates a client in the local demo registry', (tester) async {
     await tester.pumpWidget(const TaxOSApp());
 
-    await tester.tap(find.byKey(const ValueKey('nav_clients')));
+    await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add_client')));
     await tester.pumpAndSettle();
@@ -61,7 +65,9 @@ void main() {
   testWidgets('opens the office tasks destination', (tester) async {
     await tester.pumpWidget(const TaxOSApp());
 
-    await tester.tap(find.byKey(const ValueKey('nav_tasksPageTitle')));
+    await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
     await tester.pumpAndSettle();
 
     expect(find.text('توزيع ومتابعة مهام الفريق لكل عميل'), findsOneWidget);
@@ -72,7 +78,9 @@ void main() {
   ) async {
     await tester.pumpWidget(const TaxOSApp());
 
-    await tester.tap(find.byKey(const ValueKey('nav_tasksPageTitle')));
+    await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add_work_item')));
     await tester.pumpAndSettle();
@@ -98,7 +106,9 @@ void main() {
   ) async {
     await tester.pumpWidget(const TaxOSApp());
 
-    await tester.tap(find.byKey(const ValueKey('nav_clients')));
+    await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add_client')));
     await tester.pumpAndSettle();
@@ -109,7 +119,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('save_client')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('nav_tasksPageTitle')));
+    await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('add_work_item')));
     await tester.pumpAndSettle();
@@ -136,7 +148,9 @@ void main() {
     (tester) async {
       await tester.pumpWidget(const TaxOSApp());
 
-      await tester.tap(find.byKey(const ValueKey('nav_clients')));
+      await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace_card_clients')));
       await tester.pumpAndSettle();
 
       final clientTile = find.byKey(const ValueKey('client_demo-1'));
@@ -159,7 +173,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('client_demo-1')), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('nav_tasksPageTitle')));
+      await tester.tap(find.byKey(const ValueKey('nav_workspaceAccounting')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace_card_tasks')));
       await tester.pumpAndSettle();
       expect(find.text('مراجعة إقرار القيمة المضافة'), findsOneWidget);
       expect(find.text('شركة النور للتجارة'), findsOneWidget);
