@@ -43,7 +43,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
   void _msg(String s,{bool error=false}){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s),backgroundColor:error?Theme.of(context).colorScheme.error:null));}
   Future<void> _create(_Data data) async {
     if(data.clients.isEmpty||data.members.isEmpty){_msg(tr('أضف عميلًا وعضوًا بالمكتب أولًا.','Add a client and an office member first.'),error:true);return;}
-    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:widget.serviceAreaFilter??(_serviceArea=='all'?'tax':_serviceArea)));
+    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:widget.serviceAreaFilter??(_serviceArea=='all'?'tax':_serviceArea),initialClientId:widget.clientIdFilter));
     if(d==null)return;
     try{
       final row=await _db.from('client_engagements').insert({
@@ -60,7 +60,7 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
     }on PostgrestException catch(e){_msg(e.message,error:true);}
   }
   Future<void> _edit(_Data data,Map<String,dynamic> row) async {
-    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:row['service_area'] as String? ?? 'tax',row:row));
+    final d=await showDialog<_Draft>(context:context,builder:(_)=>_Form(locale:widget.locale,data:data,initialServiceArea:row['service_area'] as String? ?? 'tax',initialClientId:row['client_id'] as String?,row:row));
     if(d==null)return;
     try{
       await _db.from('client_engagements').update({
@@ -220,7 +220,7 @@ class _Draft{
   final String client,serviceArea,type,title,reference,year,status,scope,description,notes;final DateTime start;final DateTime? due;final String? assignee,reviewer;
 }
 class _Form extends StatefulWidget{
-  const _Form({required this.locale,required this.data,required this.initialServiceArea,this.row});final String locale,initialServiceArea;final _Data data;final Map<String,dynamic>? row;
+  const _Form({required this.locale,required this.data,required this.initialServiceArea,this.initialClientId,this.row});final String locale,initialServiceArea;final String? initialClientId;final _Data data;final Map<String,dynamic>? row;
   @override State<_Form> createState()=>_FormState();
 }
 class _FormState extends State<_Form>{
@@ -242,7 +242,7 @@ class _FormState extends State<_Form>{
   @override
   void initState() {
     super.initState();
-    _client = widget.row?['client_id'] as String? ?? widget.data.clients.first['id'] as String;
+    _client = widget.row?['client_id'] as String? ?? widget.initialClientId ?? widget.data.clients.first['id'] as String;
     _serviceArea = widget.row?['service_area'] as String? ?? widget.initialServiceArea;
     _type = widget.row?['engagement_type'] as String? ?? _FormState.typesForArea(_serviceArea).first;
     _status = widget.row?['status'] as String? ?? 'new';
