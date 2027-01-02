@@ -375,7 +375,6 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _filingClientFilterId = clientId;
                     _filingPeriodFilterId = null;
                     _selectedIndex = 5;
-                  _selectedWorkspaceIndex = 2;
                     _selectedWorkspaceIndex = 2;
                   }),
                 ),
@@ -397,6 +396,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                     _filingPeriodFilterId = periodId;
                     _filingClientFilterId = null;
                     _selectedIndex = 5;
+                    _selectedWorkspaceIndex = 2;
                   }),
                 ),
                 TeamManagementPanel(
@@ -462,8 +462,8 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                   firmId: widget.firmId,
                   membershipId: widget.membershipId,
                   canManage: _canManage,
-                  onOpenTasks: () => setState(() => _selectedIndex = 2),
-                  onOpenClients: () => setState(() => _selectedIndex = 1),
+                  onOpenTasks: () => setState(() { _selectedIndex = 2; _selectedWorkspaceIndex = 0; }),
+                  onOpenClients: () => setState(() { _selectedIndex = 1; _selectedWorkspaceIndex = 0; }),
                   onRefreshWorkspace: _refresh,
                   filterClientId: _filingClientFilterId,
                   filterPeriodId: _filingPeriodFilterId,
@@ -577,6 +577,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
               onDestinationSelected: (value) => setState(() => _selectedIndex = visiblePageIndices[value]),
               destinations: destinations,
             ),
+    );
   }
 
   Future<void> _addClient() async {
@@ -961,6 +962,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 setState(() {
                                   _selectedTaskId = task['id'] as String;
                                   _selectedIndex = 2;
+                                  _selectedWorkspaceIndex = 0;
                                   _selectedWorkspaceIndex = 0;
                                 });
                               },
