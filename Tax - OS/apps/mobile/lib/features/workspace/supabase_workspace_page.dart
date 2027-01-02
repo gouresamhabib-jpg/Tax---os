@@ -1483,6 +1483,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
                                 _filingPeriodFilterId = row['entity_id'] as String?;
                                 _filingClientFilterId = null;
                                 _selectedIndex = 5;
+                                _selectedWorkspaceIndex = 2;
                               } else {
                                 _selectedIndex = 2;
                               }
