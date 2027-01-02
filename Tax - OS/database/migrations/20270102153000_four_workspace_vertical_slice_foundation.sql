@@ -54,7 +54,7 @@ create table if not exists taxos_prototype.accounting_journals (
   foreign key (firm_id, approved_by_membership_id)
     references taxos_prototype.firm_memberships(firm_id, id) on delete restrict,
   check (approved_by_membership_id is null or approved_by_membership_id <> created_by_membership_id),
-  check ((status = 'posted') = (posted_at is not null))
+  check ((status in ('posted','reversed')) = (posted_at is not null))
 );
 
 create table if not exists taxos_prototype.accounting_journal_lines (
