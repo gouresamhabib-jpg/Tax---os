@@ -168,7 +168,8 @@ create table if not exists taxos_prototype.audit_requirement_evaluations (
     references taxos_prototype.firm_memberships(firm_id,id) on delete restrict,
   constraint audit_requirement_reviewer_fk foreign key (firm_id,reviewed_by_membership_id)
     references taxos_prototype.firm_memberships(firm_id,id) on delete restrict,
-  unique (firm_id,engagement_id,requirement_id)
+  unique (firm_id,engagement_id,requirement_id),
+  unique (firm_id,engagement_id,id)
 );
 
 create table if not exists taxos_prototype.audit_evidence_items (
