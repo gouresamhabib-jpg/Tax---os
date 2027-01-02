@@ -936,6 +936,16 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                 _detail(tr('السريان','Effective period'), '${document['effective_from'] ?? '—'} → ${document['effective_to'] ?? 'مستمر'}'),
                 _detail(tr('حالة التشريع','Legal status'), _status(document['legal_status'])),
                 _detail(tr('توثيق المصدر','Source verification'), _verification(document['verification_status'])),
+                _detail(tr('جودة النص المستخرج','Extracted text quality'), _extractionQuality(document['extraction_quality'])),
+                if (document['extraction_quality'] == 'repair_failed' || document['extraction_quality'] == 'needs_repair')
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      tr('تنبيه: النص المستخرج غير موثوق للاستخدام القانوني. راجع ملف PDF الأصلي ولا تعتمد المادة قبل مطابقة النص حرفيًا.',
+                         'Warning: extracted text is not reliable for legal use. Check the original PDF and do not approve an article until the text is verified.'),
+                      style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                 if ((document['source_url'] ?? '').toString().isNotEmpty)
                   SelectableText(document['source_url'].toString(), style: const TextStyle(color: Colors.blue)),
                 if ((document['storage_path'] ?? '').toString().isNotEmpty)
@@ -1406,6 +1416,15 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
     _ => tr('غير موثق بعد','Unverified'),
   };
 
+  String _extractionQuality(Object? value) => switch (value) {
+    'good' => tr('جودة النص: جيدة','Text quality: good'),
+    'repaired' => tr('جودة النص: حُسّنت آليًا — راجعها','Text quality: auto-improved — review'),
+    'needs_repair' => tr('جودة النص: يحتاج إعادة استخراج','Text quality: needs re-extraction'),
+    'repair_failed' => tr('جودة النص: غير موثوق','Text quality: unreliable'),
+    'pending' => tr('جودة النص: قيد الاستخراج','Text quality: extracting'),
+    _ => tr('جودة النص: غير محددة','Text quality: unknown'),
+  };
+
   void _message(String value, {bool error = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -1652,7 +1671,8 @@ class _TaxKnowledgeCenterPanelState extends State<TaxKnowledgeCenterPanel> {
                   if (doc['document_year'] != null) doc['document_year'].toString(),
                   _status(doc['legal_status']),
                   _verification(doc['verification_status']),
-                ].join(' • '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  _extractionQuality(doc['extraction_quality']),
+                ].join(' • '), maxLines: 3, overflow: TextOverflow.ellipsis),
                 trailing: widget.canManage ? Wrap(children: [
                   IconButton(tooltip: tr('تعديل المصدر','Edit source'), onPressed: () => _editDocument(doc), icon: const Icon(Icons.edit_outlined)),
                   const Icon(Icons.chevron_left),
