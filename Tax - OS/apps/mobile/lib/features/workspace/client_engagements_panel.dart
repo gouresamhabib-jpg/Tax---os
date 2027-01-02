@@ -26,9 +26,16 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
   }
   Future<void> _refresh() async {setState(()=>_future=_load());await _future;}
   String _typeLabel(String x)=>switch(x){
+    'bookkeeping'=>tr('مسك الدفاتر','Bookkeeping'),'financial_statements'=>tr('إعداد القوائم المالية','Financial statements'),
+    'accounting_advisory'=>tr('استشارات محاسبية','Accounting advisory'),'accounting_other'=>tr('خدمات محاسبية أخرى','Other accounting'),
+    'financial_statement_audit'=>tr('مراجعة قوائم مالية','Financial statement audit'),'limited_review'=>tr('فحص محدود','Limited review'),
+    'agreed_upon_procedures'=>tr('إجراءات متفق عليها','Agreed-upon procedures'),'assurance_other'=>tr('خدمات تأكيد أخرى','Other assurance'),
     'tax_audit'=>tr('فحص ضريبي','Tax audit'),'company_formation'=>tr('تأسيس شركة','Company formation'),
     'tax_registration'=>tr('تسجيل ضريبي','Tax registration'),'appeal'=>tr('طعن / تظلم','Appeal / objection'),
-    'inspection'=>tr('حصر / معاينة','Inspection'),'tax_advisory'=>tr('استشارات ضريبية','Tax advisory'),_=>tr('أخرى','Other')};
+    'inspection'=>tr('حصر / معاينة','Inspection'),'tax_advisory'=>tr('استشارات ضريبية','Tax advisory'),
+    'corporate_amendment'=>tr('تعديل شركة','Corporate amendment'),'commercial_registration'=>tr('سجل تجاري','Commercial registration'),
+    'investment_services'=>tr('خدمات هيئة الاستثمار','Investment services'),'liquidation'=>tr('تصفية شركة','Liquidation'),
+    'corporate_other'=>tr('خدمات شركات أخرى','Other corporate'),_=>tr('أخرى','Other')};
   String _statusLabel(String x)=>switch(x){
     'new'=>tr('جديد','New'),'in_progress'=>tr('جاري العمل','In progress'),'waiting_client'=>tr('بانتظار العميل','Waiting for client'),
     'waiting_authority'=>tr('بانتظار المصلحة','Waiting for authority'),'completed'=>tr('مكتمل','Completed'),'cancelled'=>tr('ملغي','Cancelled'),_=>x};
@@ -180,15 +187,15 @@ class _ClientEngagementsPanelState extends State<ClientEngagementsPanel> {
     final open=rows.where((x)=>!{'completed','cancelled'}.contains(x['status'])).length;
     final overdue=rows.where((x){final d=DateTime.tryParse(x['due_date']?.toString()??'');return d!=null&&d.isBefore(DateTime.now())&&!{'completed','cancelled'}.contains(x['status']);}).length;
     return SingleChildScrollView(padding:const EdgeInsets.all(24),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1180),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(tr('ملفات الأعمال والخدمات','Engagements & services'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),Text(tr('سجل مستقل لكل تكليف: فحص، تأسيس، طعن، تسجيل أو استشارة.','A separate record for every audit, formation, appeal, registration or advisory engagement.'))])),if(widget.canManage)FilledButton.icon(onPressed:()=>_create(data),icon:const Icon(Icons.add),label:Text(tr('فتح ملف عمل','New engagement')))]),
+      Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(tr('ملفات الأعمال والخدمات','Engagements & services'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),Text(tr('ملف موحد لكل خدمة يقدمها المكتب، مرتبط بالعميل والمهام والمستندات وسجل الإجراءات.','One engagement record per office service, linked to the client, tasks, documents and activity history.'))])),if(widget.canManage)FilledButton.icon(onPressed:()=>_create(data),icon:const Icon(Icons.add),label:Text(tr('فتح ملف عمل','New engagement')))]),
       const SizedBox(height:14),
       Wrap(spacing:8,children:[Chip(label:Text(tr('إجمالي الملفات: ','Total: ')+rows.length.toString())),Chip(label:Text(tr('مفتوحة: ','Open: ')+open.toString())),Chip(avatar:const Icon(Icons.warning_amber,size:16),label:Text(tr('متأخرة: ','Overdue: ')+overdue.toString()))]),
       const SizedBox(height:12),
       TextField(decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('ابحث بالعميل أو الملف أو المرجع','Search client, file or reference'),border:const OutlineInputBorder()),onChanged:(v)=>setState(()=>_search=v)),
       const SizedBox(height:10),
       Wrap(spacing:10,runSpacing:8,children:[
-        if(widget.serviceAreaFilter==null)SizedBox(width:220,child:DropdownButtonFormField<String>(initialValue:_serviceArea,decoration:InputDecoration(labelText:tr('القسم','Workspace')),items:[DropdownMenuItem(value:'all',child:Text(tr('كل الأقسام','All workspaces'))),..._serviceAreas.map((x)=>DropdownMenuItem(value:x,child:Text(_serviceAreaLabel(x))))],onChanged:(v)=>setState(()=>_serviceArea=v??'all'))),
-        SizedBox(width:250,child:DropdownButtonFormField<String>(initialValue:_type,decoration:InputDecoration(labelText:tr('نوع الخدمة','Service')),items:[DropdownMenuItem(value:'all',child:Text(tr('كل الخدمات','All services'))),..._types.map((x)=>DropdownMenuItem(value:x,child:Text(_typeLabel(x))))],onChanged:(v)=>setState(()=>_type=v??'all'))),
+        if(widget.serviceAreaFilter==null)SizedBox(width:220,child:DropdownButtonFormField<String>(initialValue:_serviceArea,decoration:InputDecoration(labelText:tr('القسم','Workspace')),items:[DropdownMenuItem(value:'all',child:Text(tr('كل الأقسام','All workspaces'))),..._serviceAreas.map((x)=>DropdownMenuItem(value:x,child:Text(_serviceAreaLabel(x))))],onChanged:(v)=>setState(()=>{_serviceArea=v??'all';_type='all';}))),
+        SizedBox(width:250,child:DropdownButtonFormField<String>(initialValue:_type,decoration:InputDecoration(labelText:tr('نوع الخدمة','Service')),items:[DropdownMenuItem(value:'all',child:Text(tr('كل الخدمات','All services'))),...(widget.serviceAreaFilter==null&&_serviceArea=='all'?_types:_FormState.typesForArea(widget.serviceAreaFilter??_serviceArea)).map((x)=>DropdownMenuItem(value:x,child:Text(_typeLabel(x))))],onChanged:(v)=>setState(()=>_type=v??'all'))),
         SizedBox(width:250,child:DropdownButtonFormField<String>(initialValue:_status,decoration:InputDecoration(labelText:tr('الحالة','Status')),items:[DropdownMenuItem(value:'all',child:Text(tr('كل الحالات','All statuses'))),..._statuses.map((x)=>DropdownMenuItem(value:x,child:Text(_statusLabel(x))))],onChanged:(v)=>setState(()=>_status=v??'all')))
       ]),
       const SizedBox(height:12),
