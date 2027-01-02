@@ -25,6 +25,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+  String? _selectedPage;
   late final InMemoryClientRepository _clientRepository;
   late final InMemoryWorkItemRepository _workItemRepository;
 
@@ -38,13 +39,10 @@ class _AppShellState extends State<AppShell> {
   String tr(String key) => AppCopy.t(widget.locale, key);
 
   static const _destinations = <_DestinationData>[
-    _DestinationData('dashboard', Icons.space_dashboard_outlined),
-    _DestinationData('clients', Icons.people_alt_outlined),
-    _DestinationData('tasksPageTitle', Icons.checklist_outlined),
-    _DestinationData('obligations', Icons.assignment_outlined),
-    _DestinationData('calendar', Icons.calendar_month_outlined),
-    _DestinationData('documents', Icons.folder_open_outlined),
-    _DestinationData('office', Icons.business_outlined),
+    _DestinationData('workspaceAccounting', Icons.account_balance_outlined),
+    _DestinationData('workspaceAudit', Icons.fact_check_outlined),
+    _DestinationData('workspaceTax', Icons.receipt_long_outlined),
+    _DestinationData('workspaceCorporate', Icons.apartment_outlined),
   ];
 
   @override
@@ -120,25 +118,13 @@ class _AppShellState extends State<AppShell> {
             ),
           if (useRail) const VerticalDivider(width: 1, thickness: 1),
           Expanded(
-            child: IndexedStack(
-              index: _selectedIndex,
-              children: [
-                _DashboardPage(locale: widget.locale),
-                ClientsPage(
-                  locale: widget.locale,
-                  repository: _clientRepository,
-                ),
-                WorkItemsPage(
-                  locale: widget.locale,
-                  repository: _workItemRepository,
-                  clientRepository: _clientRepository,
-                ),
-                _ObligationsPage(locale: widget.locale),
-                _CalendarPage(locale: widget.locale),
-                _DocumentsPage(locale: widget.locale),
-                _OfficePage(locale: widget.locale),
-              ],
-            ),
+            child: _selectedPage == null
+                ? _WorkspaceLandingPage(
+                    locale: widget.locale,
+                    workspaceIndex: _selectedIndex,
+                    onOpenPage: _openPage,
+                  )
+                : _pageFor(_selectedPage!),
           ),
         ],
       ),
@@ -162,7 +148,46 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _selectDestination(int index) {
-    setState(() => _selectedIndex = index);
+    setState(() {
+      _selectedIndex = index;
+      _selectedPage = null;
+    });
+  }
+
+  void _openPage(String page) {
+    setState(() => _selectedPage = page);
+  }
+
+  Widget _pageFor(String page) {
+    switch (page) {
+      case 'dashboard':
+        return _DashboardPage(locale: widget.locale);
+      case 'clients':
+        return ClientsPage(
+          locale: widget.locale,
+          repository: _clientRepository,
+        );
+      case 'tasks':
+        return WorkItemsPage(
+          locale: widget.locale,
+          repository: _workItemRepository,
+          clientRepository: _clientRepository,
+        );
+      case 'obligations':
+        return _ObligationsPage(locale: widget.locale);
+      case 'calendar':
+        return _CalendarPage(locale: widget.locale);
+      case 'documents':
+        return _DocumentsPage(locale: widget.locale);
+      case 'office':
+        return _OfficePage(locale: widget.locale);
+      default:
+        return _WorkspaceLandingPage(
+          locale: widget.locale,
+          workspaceIndex: _selectedIndex,
+          onOpenPage: _openPage,
+        );
+    }
   }
 }
 
@@ -668,6 +693,157 @@ class _OfficePage extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class _WorkspaceLandingPage extends StatelessWidget {
+  const _WorkspaceLandingPage({
+    required this.locale,
+    required this.workspaceIndex,
+    required this.onOpenPage,
+  });
+
+  final String locale;
+  final int workspaceIndex;
+  final ValueChanged<String> onOpenPage;
+
+  String tr(String key) => AppCopy.t(locale, key);
+
+  @override
+  Widget build(BuildContext context) {
+    final workspaceKeys = [
+      ('workspaceAccounting', 'accountingSubtitle'),
+      ('workspaceAudit', 'auditSubtitle'),
+      ('workspaceTax', 'taxWorkspaceSubtitle'),
+      ('workspaceCorporate', 'corporateSubtitle'),
+    ];
+    final workspaces = [
+      [
+        ('dashboard', 'dashboardSubtitle', 'dashboard', true),
+        ('clients', 'clientsSubtitle', 'clients', true),
+        ('tasksPageTitle', 'tasksPageSubtitle', 'tasks', true),
+        ('accountingChart', 'accountingChartSubtitle', '', false),
+        ('journalEntries', 'journalEntriesSubtitle', '', false),
+        ('trialBalance', 'trialBalanceSubtitle', '', false),
+      ],
+      [
+        ('auditEngagements', 'auditEngagementsSubtitle', '', false),
+        ('auditWorkpapers', 'auditWorkpapersSubtitle', '', false),
+        ('auditRisk', 'auditRiskSubtitle', '', false),
+        ('auditQuality', 'auditQualitySubtitle', '', false),
+      ],
+      [
+        ('obligations', 'obligationsSubtitle', 'obligations', true),
+        ('documents', 'documentsSubtitle', 'documents', true),
+        ('taxResearch', 'taxResearchSubtitle', '', false),
+        ('eInvoiceWorkspace', 'eInvoiceWorkspaceSubtitle', '', false),
+      ],
+      [
+        ('companyFormation', 'companyFormationSubtitle', '', false),
+        ('corporateChanges', 'corporateChangesSubtitle', '', false),
+        ('corporateDocuments', 'corporateDocumentsSubtitle', '', false),
+        ('corporateFollowup', 'corporateFollowupSubtitle', '', false),
+      ],
+    ];
+    final workspace = workspaceKeys[workspaceIndex];
+    final items = workspaces[workspaceIndex];
+
+    return _PageFrame(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _PageHeading(title: tr(workspace.$1), subtitle: tr(workspace.$2)),
+          const SizedBox(height: 10),
+          _DemoNotice(text: tr('workspaceFoundationNotice')),
+          const SizedBox(height: 20),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 900
+                  ? 3
+                  : constraints.maxWidth >= 560
+                      ? 2
+                      : 1;
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: items.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: 142,
+                ),
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  final enabled = item.$4;
+                  return Card(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: enabled
+                          ? () => onOpenPage(item.$3)
+                          : () => ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(tr('moduleInDevelopment'))),
+                              ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    tr(item.$1),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  enabled
+                                      ? Icons.arrow_forward_rounded
+                                      : Icons.lock_outline,
+                                  color: enabled
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Colors.black38,
+                                  size: 19,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 9),
+                            Expanded(
+                              child: Text(
+                                tr(item.$2),
+                                style: const TextStyle(
+                                  color: Colors.black54,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              tr(enabled ? 'availableScreen' : 'foundationReady'),
+                              style: TextStyle(
+                                color: enabled
+                                    ? const Color(0xFF176B67)
+                                    : Colors.black45,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
           ),
         ],
       ),
