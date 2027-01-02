@@ -75,7 +75,7 @@ create table if not exists taxos_prototype.accounting_journal_lines (
     references taxos_prototype.accounting_accounts(firm_id, id) on delete restrict,
   unique (firm_id, journal_id, line_number),
   check ((debit = 0 and credit > 0) or (credit = 0 and debit > 0)),
-  check (transaction_amount <> 0 or (debit = 0 and credit = 0))
+  check (transaction_amount >= 0)
 );
 
 create table if not exists taxos_prototype.tax_return_workflows (
