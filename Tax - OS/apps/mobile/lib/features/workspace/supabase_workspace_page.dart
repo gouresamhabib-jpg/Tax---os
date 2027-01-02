@@ -109,6 +109,7 @@ class _SupabaseWorkspacePageState extends State<SupabaseWorkspacePage> {
       'client_identifiers',
       'work_items',
       'client_engagements',
+      'client_engagement_events',
       'firm_memberships',
     ]) {
       channel.onPostgresChanges(
