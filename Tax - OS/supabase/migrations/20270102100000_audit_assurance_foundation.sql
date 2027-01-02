@@ -106,6 +106,7 @@ create table if not exists taxos_prototype.audit_workpapers (
   approved_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  constraint audit_workpapers_firm_id_id_key unique (firm_id,id),
   constraint audit_workpapers_engagement_fk foreign key (firm_id,engagement_id)
     references taxos_prototype.audit_engagements(firm_id,id) on delete restrict,
   constraint audit_workpapers_preparer_fk foreign key (firm_id,preparer_membership_id)
